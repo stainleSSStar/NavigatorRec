@@ -94,6 +94,23 @@ local function onTooltip(self, itemID, spellID, enchantID)
   end
 end
 
+-- Dopisuje do własnego tooltipa addona informacje o recepturach związanych
+-- z przedmiotem — te same linie, które hook dodaje do tooltipów w grze.
+function Tooltip:AddItemInfo(tip, itemID)
+  if not tip or not itemID or not tip.AddLine then return end
+  local idx = NR.idx
+  if not idx then return end
+  local sids = idx.itemRecipes[itemID]
+  if sids then
+    for i = 1, math.min(#sids, 3) do addRecipeLines(tip, sids[i]) end
+    return
+  end
+  local cs = idx.craftRecipes[itemID]
+  if cs then
+    for i = 1, math.min(#cs, 3) do addCraftedLines(tip, cs[i]) end
+  end
+end
+
 -- Każdy resolver zamienia argumenty wywołania tooltipa na ID przedmiotu,
 -- zaklęcia albo ulepszenia. Używamy funkcji Get*Link z 3.3.5a; każda jest
 -- sprawdzana na istnienie, więc brak funkcji w danym kliencie to brak linii,

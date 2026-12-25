@@ -34,7 +34,8 @@ local function GetPin(i)
 
   p:SetScript("OnEnter", function(self) Map:PinOnEnter(self) end)
   p:SetScript("OnLeave", function()
-    if GameTooltip then GameTooltip:Hide() end
+    local tip = NR:GetTip()
+    if tip then tip:Hide() end
   end)
   p:SetScript("OnClick", function(self, button) Map:PinOnClick(self, button) end)
 
@@ -143,41 +144,42 @@ function Map:Update()
 end
 
 function Map:PinOnEnter(pin)
-  if not GameTooltip then return end
+  local tip = NR:GetTip()
+  if not tip then return end
   local nid = pin.npcID
   local n = D.N[nid]
   if not n then return end
 
-  GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
-  GameTooltip:ClearLines()
-  GameTooltip:AddLine(n.n or ("NPC #" .. nid), 1, 0.82, 0)
+  tip:SetOwner(pin, "ANCHOR_RIGHT")
+  tip:ClearLines()
+  tip:AddLine(NR:Plain(n.n or ("NPC #" .. nid)), 1, 0.82, 0)
   if n.s and n.s ~= "" then
-    GameTooltip:AddLine(n.s, 0.75, 0.75, 0.75)
+    tip:AddLine(NR:Plain(n.s), 0.75, 0.75, 0.75)
   end
   if n.f and n.f ~= "" then
-    GameTooltip:AddLine(NR:T("faction") .. " " .. n.f, 0.6, 0.8, 1)
+    tip:AddLine(NR:T("faction") .. " " .. NR:Plain(n.f), 0.6, 0.8, 1)
   end
 
   local spot = pin.spot
   if spot then
-    GameTooltip:AddLine(format("%s   X: %.1f   Y: %.1f",
+    tip:AddLine(format("%s   X: %.1f   Y: %.1f",
       NR:GetZoneName(pin.areaID), spot.x, spot.y), 0.6, 1, 0.6)
     local dist, dir = NR:DistanceTo(pin.areaID, pin.variant, spot.x, spot.y)
     if dist and dir then
-      GameTooltip:AddLine(format(NR:T("direction_fmt"), dir, dist), 1, 0.9, 0.5)
+      tip:AddLine(format(NR:T("direction_fmt"), dir, dist), 1, 0.9, 0.5)
     end
     if spot.u then
-      GameTooltip:AddLine(NR:T("uncertain"), 1, 0.6, 0.3)
+      tip:AddLine(NR:T("uncertain"), 1, 0.6, 0.3)
     end
     if spot.z then
-      GameTooltip:AddLine(NR:T("uncertain_zone"), 1, 0.6, 0.3)
+      tip:AddLine(NR:T("uncertain_zone"), 1, 0.6, 0.3)
     end
   end
 
   local list = NR.idx.npcRecipes[nid]
   if list and #list > 0 then
-    GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(format(NR:T("pin_recipes"), #list), 1, 0.82, 0)
+    tip:AddLine(" ")
+    tip:AddLine(format(NR:T("pin_recipes"), #list), 1, 0.82, 0)
     local maxShow = 12
     for i = 1, math.min(#list, maxShow) do
       local sid = list[i]
@@ -186,16 +188,16 @@ function Map:PinOnEnter(pin)
       if NR:IsKnown(sid) then
         suffix = "  |cff40ff40" .. NR:T("known") .. "|r"
       end
-      GameTooltip:AddLine(NR:GetRecipeName(sid) .. suffix, cr, cg, cb)
+      tip:AddLine(NR:GetRecipeName(sid) .. suffix, cr, cg, cb)
     end
     if #list > maxShow then
-      GameTooltip:AddLine(format(NR:T("and_more"), #list - maxShow), 0.7, 0.7, 0.7)
+      tip:AddLine(format(NR:T("and_more"), #list - maxShow), 0.7, 0.7, 0.7)
     end
   end
 
-  GameTooltip:AddLine(" ")
-  GameTooltip:AddLine(NR:T("pin_click"), 0.5, 0.8, 1)
-  GameTooltip:Show()
+  tip:AddLine(" ")
+  tip:AddLine(NR:T("pin_click"), 0.5, 0.8, 1)
+  tip:Show()
 end
 
 function Map:PinOnClick(pin, button)
@@ -294,15 +296,17 @@ function Map:CreateModeButton()
     end
   end)
   b:SetScript("OnEnter", function(self)
-    if not GameTooltip then return end
-    GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    GameTooltip:ClearLines()
-    GameTooltip:AddLine("NavigatorRec", 0.2, 1, 0.6)
-    GameTooltip:AddLine(NR:T("map_mode_hint"), 1, 1, 1)
-    GameTooltip:Show()
+    local tip = NR:GetTip()
+    if not tip then return end
+    tip:SetOwner(self, "ANCHOR_TOP")
+    tip:ClearLines()
+    tip:AddLine("NavigatorRec", 0.2, 1, 0.6)
+    tip:AddLine(NR:T("map_mode_hint"), 1, 1, 1)
+    tip:Show()
   end)
   b:SetScript("OnLeave", function()
-    if GameTooltip then GameTooltip:Hide() end
+    local tip = NR:GetTip()
+    if tip then tip:Hide() end
   end)
   self.modeBtn = b
   self:UpdateModeButton()

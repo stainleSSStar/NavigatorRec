@@ -18,6 +18,8 @@ local MID_X, MID_W = 202, 340
 local RIGHT_X, RIGHT_W = 572, 400
 local LIST_Y = -114
 local SRC_Y = -196
+-- pierwszy wiersz kategorii: pod przełącznikiem widoku
+local PROF_Y = -70
 -- miejsce na tekst w wierszach (ikona z lewej, znacznik „znana" i poziom z prawej)
 local ROW_NAME_W = MID_W - 24 - 26 - 50
 local SRC_TEXT_W = RIGHT_W - 24 - 26 - 6
@@ -141,17 +143,21 @@ local function MakeItemButton(parent)
   b.text:SetPoint("LEFT", 24, 0)
   b.text:SetJustifyH("LEFT")
   b:SetScript("OnEnter", function(self)
-    if not self.itemID or not GameTooltip then return end
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    if self.link then
-      GameTooltip:SetHyperlink(self.link)
-    else
-      GameTooltip:SetHyperlink("item:" .. self.itemID)
+    if not self.itemID then return end
+    local tip = NR:GetTip()
+    if not tip then return end
+    tip:SetOwner(self, "ANCHOR_RIGHT")
+    -- własny tooltip: prawdziwa treść przedmiotu z klienta albo nazwa z bazy,
+    -- z gwarantowanym tłem i czytelnym tekstem
+    NR:FillItemTip(tip, self.itemID, self.link)
+    if NR.Tooltip and NR.Tooltip.AddItemInfo then
+      NR.Tooltip:AddItemInfo(tip, self.itemID)
     end
-    GameTooltip:Show()
+    tip:Show()
   end)
   b:SetScript("OnLeave", function()
-    if GameTooltip then GameTooltip:Hide() end
+    local tip = NR:GetTip()
+    if tip then tip:Hide() end
   end)
   b:SetScript("OnClick", function(self)
     -- wstawia link do aktywnego pola czatu (tak jak Alt+klik w domyślnym UI)
@@ -198,6 +204,16 @@ function GUI:Create()
   close:SetPoint("TOPRIGHT", -6, -6)
   close:SetScript("OnClick", function() f:Hide() end)
 
+  -- przełącznik widoku: „Moje profesje" (to, co gracz ma w grze) / „Wszystkie"
+  self.modeButtons = {}
+  for i, key in ipairs({ "mine", "all" }) do
+    local b = MakeTextButton(f, 88, 20)
+    b:SetPoint("TOPLEFT", LEFT_X + (i - 1) * 92, -44)
+    b.modeKey = key
+    b:SetScript("OnClick", function(self) GUI:SetMode(self.modeKey) end)
+    self.modeButtons[i] = b
+  end
+
   -- lewa kolumna: kategorie
   local profIdx = {}
   for pi in pairs(D.P) do tinsert(profIdx, pi) end
@@ -210,7 +226,7 @@ function GUI:Create()
     local b = CreateFrame("Button", nil, f)
     b:SetWidth(LEFT_W)
     b:SetHeight(24)
-    b:SetPoint("TOPLEFT", LEFT_X, -44 - (i - 1) * 24)
+    b:SetPoint("TOPLEFT", LEFT_X, PROF_Y - (i - 1) * 24)
     b.sel = b:CreateTexture(nil, "BACKGROUND")
     b.sel:SetAllPoints()
     b.sel:SetTexture(0.22, 0.32, 0.5, 0.9)
@@ -234,7 +250,7 @@ function GUI:Create()
   end
 
   self.dbInfo = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-  self.dbInfo:SetPoint("TOPLEFT", LEFT_X, -44 - #entries * 24 - 14)
+  self.dbInfo:SetPoint("TOPLEFT", LEFT_X, PROF_Y - #entries * 24 - 14)
   self.dbInfo:SetJustifyH("LEFT")
   self.dbInfo:SetWidth(LEFT_W)
 
@@ -394,11 +410,78 @@ function GUI:Create()
   self.status = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
   self.status:SetPoint("BOTTOMLEFT", 14, 8)
   self.status:SetJustifyH("LEFT")
+
+  -- komunikat w miejscu listy: brak wyników albo brak wykrytych profesji
+  self.emptyHint = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+  self.emptyHint:SetPoint("TOPLEFT", MID_X + 8, LIST_Y - 6)
+  self.emptyHint:SetJustifyH("LEFT")
+  self.emptyHint:SetWidth(MID_W - 24)
+  self.emptyHint:Hide()
 end
 
 -- ---------------------------------------------------------------------------
 -- etykiety zależne od języka i stanu
 -- ---------------------------------------------------------------------------
+
+-- Widok: "mine" (tylko wykryte profesje gracza) albo "all" (pełna baza).
+function GUI:Mode()
+  local m = NR.db and NR.db.mode
+  if m ~= "all" then m = "mine" end
+  return m
+end
+
+function GUI:SetMode(mode)
+  if not self.frame then return end
+  if mode ~= "all" then mode = "mine" end
+  if NR.db then NR.db.mode = mode end
+  -- w widoku „moje" profesja spoza wykrytych nie ma sensu
+  if mode == "mine" and self.prof and self.prof ~= 0 and not NR:HasProfession(self.prof) then
+    self.prof = 0
+    if NR.db then NR.db.prof = 0 end
+  end
+  self.npcFilter = nil
+  self.selected = nil
+  NR.selectedRecipe = nil
+  self:UpdateLabels()
+  self:ResetListScroll()
+  self:RefreshList()
+  self:RefreshDetails()
+  if NR.Map then
+    NR.Map:Update()
+    NR.Map:UpdateModeButton()
+  end
+end
+
+-- Liczy znane receptury w podanych profesjach (licznik „znane/wszystkie").
+function GUI:CountKnown(profs)
+  local n = 0
+  local idx = NR.idx
+  if not idx then return 0 end
+  for _, pi in ipairs(profs or {}) do
+    local l = idx.profRecipes[pi]
+    if l then
+      for _, sid in ipairs(l) do
+        if NR:IsKnown(sid) then n = n + 1 end
+      end
+    end
+  end
+  return n
+end
+
+function GUI:UpdateEmptyHint()
+  local hint = self.emptyHint
+  if not hint then return end
+  if self.list and #self.list > 0 then
+    hint:Hide()
+    return
+  end
+  if self:Mode() == "mine" and #NR:MyProfs() == 0 then
+    hint:SetText(NR:T("no_profs"))
+  else
+    hint:SetText(NR:T("no_results"))
+  end
+  hint:Show()
+end
 
 function GUI:UpdateLabels()
   local f = self.frame
@@ -418,24 +501,67 @@ function GUI:UpdateLabels()
     SetButtonActive(b, b.filterKey == active)
   end
 
+  local mode = self:Mode()
+  if self.modeButtons then
+    self.modeButtons[1].label:SetText(NR:T("mode_mine"))
+    self.modeButtons[2].label:SetText(NR:T("mode_all"))
+    for _, b in ipairs(self.modeButtons) do
+      SetButtonActive(b, b.modeKey == mode)
+    end
+  end
+
   local total = 0
   for _, l in pairs(NR.idx.profRecipes) do total = total + #l end
   self.totalRecipes = total
 
+  -- w widoku „moje" pokazujemy tylko wykryte profesje i licznik znane/wszystkie
+  local myProfs = NR:MyProfs()
+  local mySet = {}
+  for _, pi in ipairs(myProfs) do mySet[pi] = true end
+  local myKnown, myTotal = 0, 0
+  if mode == "mine" then
+    myKnown = self:CountKnown(myProfs)
+    for _, pi in ipairs(myProfs) do
+      local l = NR.idx.profRecipes[pi]
+      myTotal = myTotal + (l and #l or 0)
+    end
+  end
+
+  local row = 0
   for _, b in ipairs(self.profButtons) do
     local pi = b.profIndex
-    if pi == 0 then
-      b.icon:SetTexture(ALL_ICON)
-      b.name:SetText(NR:T("all_profs"))
-      b.count:SetText(tostring(total))
+    local visible = (mode == "all") or pi == 0 or mySet[pi] == true
+    if not visible then
+      b:Hide()
     else
-      b.icon:SetTexture(NR:GetProfessionIcon(pi))
-      b.name:SetText(NR:GetProfessionName(pi))
-      local l = NR.idx.profRecipes[pi]
-      b.count:SetText(tostring(l and #l or 0))
+      row = row + 1
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", LEFT_X, PROF_Y - (row - 1) * 24)
+      if pi == 0 then
+        b.icon:SetTexture(ALL_ICON)
+        if mode == "all" then
+          b.name:SetText(NR:T("all_profs"))
+          b.count:SetText(tostring(total))
+        else
+          b.name:SetText(NR:T("my_all"))
+          b.count:SetText(myKnown .. "/" .. myTotal)
+        end
+      else
+        b.icon:SetTexture(NR:GetProfessionIcon(pi))
+        b.name:SetText(NR:GetProfessionName(pi))
+        local l = NR.idx.profRecipes[pi]
+        local tn = l and #l or 0
+        if mode == "all" then
+          b.count:SetText(tostring(tn))
+        else
+          b.count:SetText(self:CountKnown({ pi }) .. "/" .. tn)
+        end
+      end
+      if pi == (self.prof or 0) then b.sel:Show() else b.sel:Hide() end
+      b:Show()
     end
-    if pi == (self.prof or 0) then b.sel:Show() else b.sel:Hide() end
   end
+  self.dbInfo:SetPoint("TOPLEFT", LEFT_X, PROF_Y - row * 24 - 14)
 
   if self.npcFilter then
     local n = D.N[self.npcFilter]
@@ -478,6 +604,9 @@ function GUI:BuildList()
   local search = self.searchText and NR:Normalize(self.searchText) or ""
   local npcFilter = self.npcFilter
   local prof = self.prof or 0
+  local mode = self:Mode()
+  -- w widoku „moje" profesja spoza wykrytych nie może zawęzić listy
+  if mode == "mine" and prof ~= 0 and not NR:HasProfession(prof) then prof = 0 end
 
   local function consider(sid)
     local r = D.R[sid]
@@ -507,24 +636,37 @@ function GUI:BuildList()
     tinsert(list, sid)
   end
 
+  local scope = 0
   if npcFilter then
     local l = idx.npcRecipes[npcFilter]
+    scope = l and #l or 0
     if l then
       for _, sid in ipairs(l) do consider(sid) end
     end
-  elseif prof == 0 then
-    for pi in pairs(D.P) do
+  elseif prof ~= 0 then
+    local l = idx.profRecipes[prof]
+    scope = l and #l or 0
+    if l then
+      for _, sid in ipairs(l) do consider(sid) end
+    end
+  elseif mode == "mine" then
+    for _, pi in ipairs(NR:MyProfs()) do
       local l = idx.profRecipes[pi]
       if l then
+        scope = scope + #l
         for _, sid in ipairs(l) do consider(sid) end
       end
     end
   else
-    local l = idx.profRecipes[prof]
-    if l then
-      for _, sid in ipairs(l) do consider(sid) end
+    for pi in pairs(D.P) do
+      local l = idx.profRecipes[pi]
+      if l then
+        scope = scope + #l
+        for _, sid in ipairs(l) do consider(sid) end
+      end
     end
   end
+  self.totalRecipes = scope
 
   if NR.db.sort == "name" then
     sort(list, function(a, b)
@@ -605,6 +747,7 @@ function GUI:UpdateRows()
 
   FauxScrollFrame_Update(self.scroll, #list, NROWS, ROW_H)
   self:UpdateStatus()
+  self:UpdateEmptyHint()
 end
 
 function GUI:RefreshList()
@@ -644,7 +787,8 @@ local function WhereText(nid)
   if n and n.mp and D.MAPS then
     local m = D.MAPS[n.mp[1]]
     if m and m.n then
-      return m.n .. " (" .. NR:T("no_pin") .. ")", nil, m.n
+      local mn = NR:Plain(m.n)
+      return mn .. " (" .. NR:T("no_pin") .. ")", nil, mn
     end
   end
   return NR:T("no_pin"), nil, NR:T("no_pin")
@@ -652,7 +796,7 @@ end
 
 local function VendorEntry(nid, sid)
   local n = D.N[nid]
-  local name = (n and n.n) or ("NPC #" .. nid)
+  local name = NR:Plain((n and n.n) or ("NPC #" .. nid))
   local where, spot, zone = WhereText(nid)
   local txt = name .. " - " .. where
   local entry = NR:GetVendorEntry(nid, sid)
@@ -679,7 +823,7 @@ local function VendorEntry(nid, sid)
     end
     if entry.e and entry.e > 0 then
       local ev = D.E[entry.e]
-      if ev then txt = txt .. " [" .. format(NR:T("event_only"), ev) .. "]" end
+      if ev then txt = txt .. " [" .. format(NR:T("event_only"), NR:Plain(ev)) .. "]" end
     end
     if it and it.rf then
       txt = txt .. " [" .. format(NR:T("rep_req"),
@@ -694,7 +838,7 @@ end
 
 local function TrainerEntry(nid, sid, profIdx)
   local n = D.N[nid]
-  local name = (n and n.n) or ("NPC #" .. nid)
+  local name = NR:Plain((n and n.n) or ("NPC #" .. nid))
   local where, spot, zone = WhereText(nid)
   local txt = name .. " - " .. where
   local m, l = NR:GetTrainerCost(nid, sid)
@@ -712,14 +856,14 @@ end
 
 local function QuestEntry(qid, sid)
   local q = D.Q[qid]
-  local txt = (q and q.n) or ("Quest #" .. qid)
+  local txt = NR:Plain((q and q.n) or ("Quest #" .. qid))
   if q and q.l and q.l > 0 then
     txt = txt .. " (" .. format(NR:T("level_fmt"), q.l) .. ")"
   end
   local spot
   if q and q.g and q.g ~= 0 then
     local g = D.N[q.g]
-    if g and g.n then txt = txt .. " - " .. format(NR:T("from_npc"), g.n) end
+    if g and g.n then txt = txt .. " - " .. format(NR:T("from_npc"), NR:Plain(g.n)) end
     spot = NR:GetBestSpot(q.g)
   end
   return {
@@ -733,20 +877,20 @@ local function DropEntry(d, sid)
   local zones = {}
   if d.k == 1 then
     local m = D.M[d.n]
-    name = (m and m.n) or ("#" .. d.n)
+    name = NR:Plain((m and m.n) or ("#" .. d.n))
     if m and m.a then
       for _, wid in ipairs(m.a) do tinsert(zones, NR:GetZoneName(wid)) end
     end
   elseif d.k == 2 then
     local g = D.G[d.n]
-    name = (g and g.n) or ("#" .. d.n)
+    name = NR:Plain((g and g.n) or ("#" .. d.n))
     if g and g.a then
       for _, wid in ipairs(g.a) do tinsert(zones, NR:GetZoneName(wid)) end
     end
   elseif d.k == 3 then
     name = NR:GetItemName(d.n)
   else
-    name = NR.idx.areaNames[d.n] or ("#" .. d.n)
+    name = NR:Plain(NR.idx.areaNames[d.n] or ("#" .. d.n))
   end
   local txt = name
   if #zones > 0 then
@@ -768,7 +912,7 @@ local function DiscoverEntry(x, sid)
   -- reqspell = 0 (albo zaklęcie, którego klient nie zna) znaczy, że nie ma czego
   -- nazwać: zamiast surowego „#0” pokazujemy samo „Odkrycie”.
   local bname
-  if x.r and x.r > 0 and GetSpellInfo then bname = GetSpellInfo(x.r) end
+  if x.r and x.r > 0 and GetSpellInfo then bname = NR:Plain(GetSpellInfo(x.r)) end
   local txt
   if bname then
     txt = format(NR:T("discover_fmt"), bname, x.s or 0)
@@ -782,7 +926,7 @@ local function DiscoverEntry(x, sid)
     txt = txt .. " - " .. format(NR:T("chance_fmt"), tostring(x.h))
   end
   local icon
-  if x.r and x.r > 0 and GetSpellTexture then icon = GetSpellTexture(x.r) end
+  if x.r and x.r > 0 then icon = NR:GetSpellIcon(x.r) end
   return {
     kind = "discover", text = txt, icon = icon or NR:GetRecipeIcon(sid),
     color = { 0.8, 0.6, 1 },
@@ -1013,6 +1157,10 @@ end
 
 function GUI:SelectProfession(pi)
   if not self.frame then return end
+  -- wybór profesji, której gracz nie ma, ma sens tylko w pełnej bazie
+  if self:Mode() == "mine" and pi ~= 0 and not NR:HasProfession(pi) then
+    if NR.db then NR.db.mode = "all" end
+  end
   self.prof = pi
   NR.db.prof = pi
   self.npcFilter = nil
@@ -1072,6 +1220,10 @@ end
 function GUI:ShowRecipe(sid)
   local r = D.R[sid]
   if not r or not self.frame then return end
+  -- receptura spoza wykrytych profesji wymaga pełnej bazy
+  if self:Mode() == "mine" and not NR:HasProfession(r.p) then
+    if NR.db then NR.db.mode = "all" end
+  end
   self.prof = r.p
   NR.db.prof = r.p
   self.npcFilter = nil
@@ -1085,6 +1237,8 @@ end
 
 function GUI:ShowNPC(nid)
   if not D.N[nid] or not self.frame then return end
+  -- przeglądanie receptur konkretnego NPC to zawsze pełna baza
+  if NR.db then NR.db.mode = "all" end
   self.npcFilter = nid
   self.prof = 0
   NR.db.prof = 0

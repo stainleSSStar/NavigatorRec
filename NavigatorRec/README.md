@@ -38,16 +38,52 @@ mapie.
   w domu aukcyjnym, w oknie rzemiosła (receptura i reagenty), w torbach,
   w ekwipunku, w oknie wymiany (obie strony), w banku gildii, a także przy
   linkach, zaklęciach z książki zaklęć i ulepszeniach.
+- **Własne tooltipy addona**: tooltip pinu na mapie, przycisku wytwarzanego
+  przedmiotu, przycisku minimapy i przycisku trybu pinów to własna ramka
+  addona — tło z jednolitego koloru (bez żadnej tekstury z plików klienta),
+  obramowanie z czterech linii i własne napisy. Nie zależą od `GameTooltip`
+  klienta, który na części klientów 3.3.5a jest przezroczysty albo pokazuje
+  pustą ramkę. Tooltip przedmiotu czyta prawdziwą treść z klienta (nazwa
+  z kolorem jakości, poziom, statystyki), a gdy klient przedmiotu nie zna —
+  pokazuje nazwę z bazy i poziom przedmiotu.
 - **Alt + klik** na przedmiocie, zaklęciu albo ulepszeniu otwiera powiązaną
   recepturę w oknie addona.
 - Filtrowanie (znane / nieznane / dostępne), wyszukiwanie (działa też bez
   polskich znaków), sortowanie po poziomie lub nazwie, filtr po NPC.
 - Język interfejsu: polski (domyślnie) albo angielski (`/nr lang en`).
-- Przycisk na minimapie: LPM otwiera okno, PPM ukrywa przycisk.
+- Przycisk na minimapie: LPM otwiera okno, PPM ukrywa przycisk. Poziom i strata
+  przycisku są liczone względem samej minimapy (nigdy nie schodzimy poniżej
+  `MEDIUM`), więc inne dodatki podnoszące minimapę nie chowają ikony pod mapą.
+  Przycisk jest pokazywany jawnie, a inicjalizacja powtarza próbę, jeśli
+  minimapa nie była jeszcze gotowa; `/nr minimap` zawsze go przywraca.
+- **Dwa widoki**: „Moje profesje" (domyślny) pokazuje wyłącznie profesje
+  wykryte u gracza — w grze masz najwyżej 2 główne i 3 poboczne — z licznikiem
+  „znane/wszystkie" przy każdej kategorii. „Wszystkie" to osobne menu z pełną
+  bazą 12 profesji do swobodnego przeglądania i wyszukiwania. Przełącznik jest
+  nad listą kategorii albo pod poleceniem `/nr mode mine|all`.
+- **Skan książki zaklęć**: addon czyta zakładki i linki zaklęć
+  (`GetNumSpellTabs` / `GetSpellTabInfo` / `GetSpellLink`, indeksy
+  `offset+1 … offset+numSpells` dokładnie jak w `SpellBookFrame.lua` 3.3.5a),
+  więc wie, które receptury znasz, a których jeszcze nie. Dodatkowo podczas
+  skanu pyta `IsSpellKnown` o każdą recepturę z bazy — raz, a nie przy każdym
+  filtrowaniu listy. Skan powtarza się po `SPELLS_CHANGED`,
+  `LEARNED_SPELL_IN_TAB` i `SKILL_LINES_CHANGED`, a `/nr scan` wypisuje
+  statystyki (zakładki, zaklęcia, potwierdzenia `IsSpellKnown`, znane receptury,
+  wykryte profesje).
+- **Wykrywanie profesji** łączy cztery źródła: listę umiejętności, zaklęcie
+  profesji w książce zaklęć, nazwę zakładki książki i `IsSpellKnown`. Skill line
+  z rankiem 0 (porzucona profesja) nie jest zaliczany do „moich profesji".
+- **Filtry znane / nieznane / dostępne** działają w obu widokach. „Dostępne"
+  znaczy: receptura nieznana, ale masz tę profesję i poziom wystarczający, żeby
+  ją wykonać.
+- **Tekst bez polskich znaków**: wszystko, co trafia na ekran (lokalizacja,
+  nazwy z klienta, nazwy z bazy), przechodzi transliterację z zachowaniem
+  wielkości liter (`Ż → Z`, `ł → l`), bo domyślny font 3.3.5a nie ma glifów dla
+  tych znaków. Wyszukiwanie nadal działa bez polskich znaków.
 
 ## Instalacja
 
-1. Rozpakuj `NavigatorRec-1.0.0.zip` do katalogu `Interface/AddOns/` klienta —
+1. Rozpakuj `NavigatorRec-1.1.0.zip` do katalogu `Interface/AddOns/` klienta —
    ma powstać `Interface/AddOns/NavigatorRec/` z plikiem `NavigatorRec.toc`.
 2. Uruchom grę i wpisz `/nr`.
 
@@ -58,6 +94,8 @@ mapie.
 | `/nr` | otwiera / zamyka okno |
 | `/nr prof <nazwa>` | otwiera z wybraną profesją, np. `/nr prof alchemy` |
 | `/nr search <tekst>` | wyszukuje recepturę |
+| `/nr mode mine\|all` | przełącza widok: moje profesje / wszystkie |
+| `/nr scan` | skanuje książkę zaklęć i wypisuje statystyki |
 | `/nr map all\|sel\|off` | tryb pinów: wszystkie / tylko wybranej receptury / wyłączone |
 | `/nr coords on\|off` | panel współrzędnych na mapie |
 | `/nr lang pl\|en` | język interfejsu |
@@ -66,8 +104,8 @@ mapie.
 | `/nr stats` | statystyki bazy |
 | `/nr help` | lista poleceń |
 
-Działa też pełna nazwa `/navigatorrec` oraz aliasy `profesja`, `szukaj`, `jezyk`,
-`pomoc`.
+Działa też pełna nazwa `/navigatorrec` oraz aliasy `profesja`, `szukaj`, `tryb`,
+`skan`, `jezyk`, `pomoc`.
 
 ## Obsługa
 
@@ -91,24 +129,40 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
 - Składnia Lua wszystkich plików (w tym `Data.lua`, 967,8 KB) — bez błędów.
 - Zgodność z Lua 5.1 (klient 3.3.5a): skan konstrukcji niedostępnych w 5.1
   (`goto`, `table.unpack`, `//`, `io`/`os`/`require`) — brak trafień.
-- Wykonanie kodu na mocku API WoW: **452 kontrole, 0 błędów**, w dwóch
-  wariantach środowiska (z `hooksecurefunc` i `SetBackdrop` oraz bez nich).
+- Wykonanie kodu na mocku API WoW: **635 kontroli, 0 błędów**, w pięciu
+  wariantach środowiska (domyślnym, bez `hooksecurefunc`, bez `SetBackdrop`,
+  bez fontów z szablonów FrameXML oraz ze wszystkimi brakami naraz).
   Testy działają pod Lua 5.3 (fengari), więc zachowanie specyficzne dla 5.1
   jest sprawdzane osobno.
-- Test mutacyjny: **28 celowych uszkodzeń** (usunięte resolvery tooltipa,
+- Test mutacyjny: **54 celowe uszkodzenia** (usunięte resolvery tooltipa,
   dopasowanie linku po tekście nazwy, `SetSpell` traktujący indeks spellbooka
   jak ID receptury, zły krok i odwrócony kierunek kółka myszy, brak
   `EnableMouseWheel`, zepsuty `OnVerticalScroll`, domyślny krok strzałek paska,
   brak resetu przewijania, brak odświeżenia po zmianie języka, surowe `#0`
   w odkryciu, usunięta preferencja strefy w `GetBestSpot`, piny z widoku całej
   instancji na piętrach, usunięta alfa i ostrzeżenie pinu, `%d` w tłumaczeniu,
-  globalne `tinsert`) — **wszystkie 28 wykryte**.
+  globalne `tinsert`, skan książki ignorujący linki `spell:` albo `enchant:`,
+  `IsKnown` ignorujący wynik skanu, skan bez przebiegu `IsSpellKnown`, `IsKnown`
+  odpytujący klienta przy każdym wywołaniu, porzucona profesja z rankiem 0
+  zaliczona do „moich", wykrywanie profesji bez książki zaklęć,
+  wyłączona transliteracja, widok „moje" pokazujący wszystkie profesje, licznik
+  bez znanych receptur, brak komunikatu o niewykrytych profesjach, ikona
+  zaklęcia z `GetSpellTexture` zamiast `GetSpellInfo`, tooltip dociągania
+  danych zostający na ekranie, własny tooltip bez tła / z przezroczystym tłem /
+  bez obramowania / bez tekstu / bez pokazania napisów / bez dopasowania
+  rozmiaru / bez dzielenia tekstu z nową linią, przycisk minimapy nigdy nie
+  pokazany albo z wpisanym na sztywno poziomem 8 i strata `MEDIUM`, błąd
+  modułu przerywający inicjalizację, tooltip przedmiotu bez nazwy z bazy albo
+  bez treści z klienta, ramka pomocnicza zostająca na ekranie po odczycie) —
+  **wszystkie 54 wykryte**.
 - Audyt nazw API względem katalogu funkcji i metod wyekstrahowanego z silnika
   3.3.5a: wszystkie użyte funkcje globalne, metody ramek i tooltipa, szablony
   `CreateFrame`, obiekty fontów, zdarzenia i handlery skryptów istnieją
   w 3.3.5a. Jedyny wyjątek to `hooksecurefunc`, którego nie ma w tym katalogu —
   funkcja jest używana przez inne addony 3.3.5a, a kod addona ma własny
-  zamiennik na wypadek jej braku.
+  zamiennik na wypadek jej braku. Ikony zaklęć bierzemy z `GetSpellInfo`
+  (trzecia wartość), bo `GetSpellTexture` w 3.3.5a przyjmuje indeks książki
+  zaklęć i typ książki (`SpellBookFrame.lua`), a nie ID zaklęcia.
 - Twarde kontrole integralności w generatorze: receptura bez efektu,
   nieistniejący przedmiot / NPC / quest, NPC bez punktu głównego, punkt główny
   oznaczony jako przybliżona strefa albo leżący na kontynencie, współrzędne

@@ -4,13 +4,14 @@ local addonName, ns = ...
 
 local NR = ns
 NR.name = addonName
-NR.version = "1.0.0"
+NR.version = "1.1.0"
 
 local D = NavigatorRec_Data
 NR.Data = D
 
 local tinsert, tremove, sort = table.insert, table.remove, table.sort
 local format, lower, gsub, sub, byte = string.format, string.lower, string.gsub, string.sub, string.byte
+local match, concat = string.match, table.concat
 local sqrt, floor = math.sqrt, math.floor
 
 local DEFAULT_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -20,6 +21,9 @@ NR.DEFAULT_ICON = DEFAULT_ICON
 -- teksty i komunikaty
 -- ---------------------------------------------------------------------------
 
+-- Każdy tekst z lokalizacji przechodzi przez NR:Plain(), więc w interfejsie
+-- nigdy nie zostaje znak spoza zestawu fontu 3.3.5a (polskie znaki diakrytyczne
+-- w domyślnym foncie klienta nie mają glifów i wyświetlają się jako puste pola).
 function NR:T(key, ...)
   local L = self.L or (self.Locales and self.Locales.pl)
   local s = L and L[key]
@@ -27,11 +31,12 @@ function NR:T(key, ...)
     s = self.Locales.en[key]
   end
   if s == nil then return key end
+  local out = s
   if select("#", ...) > 0 then
     local ok, res = pcall(format, s, ...)
-    if ok then return res end
+    if ok then out = res end
   end
-  return s
+  return self:Plain(out)
 end
 
 function NR:SetLanguage(lang)
@@ -77,14 +82,41 @@ local DIACRITICS = {
   ["Ú"] = "u", ["Ñ"] = "n", ["Ø"] = "o", ["Å"] = "a",
 }
 
+-- Ta sama mapa do WYŚWIETLANIA: zachowuje wielkość liter (Ż -> Z, ł -> l),
+-- bo w wyszukiwaniu i tak wszystko sprowadzamy do małych liter.
+local PLAIN = {
+  ["ą"] = "a", ["ć"] = "c", ["ę"] = "e", ["ł"] = "l", ["ń"] = "n",
+  ["ó"] = "o", ["ś"] = "s", ["ź"] = "z", ["ż"] = "z",
+  ["Ą"] = "A", ["Ć"] = "C", ["Ę"] = "E", ["Ł"] = "L", ["Ń"] = "N",
+  ["Ó"] = "O", ["Ś"] = "S", ["Ź"] = "Z", ["Ż"] = "Z",
+  ["ä"] = "a", ["ö"] = "o", ["ü"] = "u", ["é"] = "e", ["è"] = "e",
+  ["ê"] = "e", ["á"] = "a", ["à"] = "a", ["â"] = "a", ["í"] = "i",
+  ["ú"] = "u", ["ñ"] = "n", ["ø"] = "o", ["å"] = "a",
+  ["Ä"] = "A", ["Ö"] = "O", ["Ü"] = "U", ["É"] = "E", ["È"] = "E",
+  ["Ê"] = "E", ["Á"] = "A", ["À"] = "A", ["Â"] = "A", ["Í"] = "I",
+  ["Ú"] = "U", ["Ñ"] = "N", ["Ø"] = "O", ["Å"] = "A",
+}
+
 -- Pojedynczy przebieg gsub po wielobajtowych sekwencjach UTF-8 (Lua 5.1 nie
 -- zna alternatywy w wzorcach, więc mapujemy całe sekwencje przez funkcję).
+local function stripDiacritics(text, map)
+  if type(text) ~= "string" then return text end
+  return (gsub(text, "[\194-\244][\128-\191]+", function(ch)
+    return map[ch] or ch
+  end))
+end
+
+-- Tekst do wyświetlenia: bez znaków diakrytycznych, z zachowaniem wielkości.
+-- Używane dla wszystkiego, co trafia na ekran (lokalizacja, nazwy z klienta,
+-- nazwy z bazy), bo domyślny font 3.3.5a nie ma glifów dla polskich znaków.
+function NR:Plain(text)
+  if text == nil then return "" end
+  return stripDiacritics(tostring(text), PLAIN)
+end
+
 function NR:Normalize(text)
   if not text then return "" end
-  text = gsub(text, "[\194-\244][\128-\191]+", function(ch)
-    return DIACRITICS[ch] or ch
-  end)
-  return lower(text)
+  return lower(stripDiacritics(text, DIACRITICS))
 end
 
 -- Ucina tekst bez rozcinania znaku UTF-8 w połowie.
@@ -232,7 +264,7 @@ function NR:After(delay, func)
         if now >= t.at then
           tremove(timers, i)
           local ok, err = pcall(t.func)
-          if not ok then NR:Print("Błąd: " .. tostring(err)) end
+          if not ok then NR:Printf(NR:T("msg_error"), tostring(err)) end
         end
       end
       if #timers == 0 then self:Hide() end
@@ -457,8 +489,9 @@ function NR:GetZoneName(wid)
   local a = self.Data.A[wid]
   if not a then return self:T("zone_unknown") end
   local cn = self.clientZoneNames and self.clientZoneNames[wid]
-  if cn then return cn end
-  return a.n or self:T("zone_unknown")
+  if cn then return self:Plain(cn) end
+  if a.n then return self:Plain(a.n) end
+  return self:T("zone_unknown")
 end
 
 local function DirectionName(dE, dN)
@@ -522,6 +555,7 @@ function NR:GetRecipeName(sid)
     if r and r.i and r.i[1] then n = self:GetItemName(r.i[1]) end
   end
   if not n then n = "#" .. tostring(sid) end
+  n = self:Plain(n)
   nameCache[sid] = n
   return n
 end
@@ -538,9 +572,9 @@ function NR:GetItemName(itemID)
   local it = self.Data.I[itemID]
   if GetItemInfo then
     local nm = GetItemInfo(itemID)
-    if nm and nm ~= "" then return nm end
+    if nm and nm ~= "" then return self:Plain(nm) end
   end
-  if it and it.n then return it.n end
+  if it and it.n then return self:Plain(it.n) end
   return "#" .. tostring(itemID)
 end
 
@@ -575,10 +609,20 @@ function NR:QualityColor(q)
   return 1, 1, 1
 end
 
+-- Ikona zaklęcia po ID. W 3.3.5a GetSpellTexture przyjmuje INDEKS w książce
+-- zaklęć i typ książki (SpellBookFrame.lua: GetSpellTexture(id, bookType)),
+-- więc wołanie go z ID zaklęcia zwraca nil. Dla ID bierzemy ikonę z GetSpellInfo
+-- (trzecia wartość) — tak robi sam klient (MultiCastActionBarFrame.lua).
+function NR:GetSpellIcon(sid)
+  if not sid or not GetSpellInfo then return nil end
+  local _, _, icon = GetSpellInfo(sid)
+  if icon and icon ~= "" then return icon end
+  return nil
+end
+
 function NR:GetRecipeIcon(sid)
   local r = self.Data.R[sid]
-  local tex
-  if GetSpellTexture then tex = GetSpellTexture(sid) end
+  local tex = self:GetSpellIcon(sid)
   if not tex and r then
     if r.c then tex = self:GetItemIcon(r.c) end
     if not tex and r.i and r.i[1] then tex = self:GetItemIcon(r.i[1]) end
@@ -591,18 +635,15 @@ function NR:GetProfessionName(pi)
   if not p then return "?" end
   if GetSpellInfo then
     local nm = GetSpellInfo(p.s)
-    if nm and nm ~= "" then return nm end
+    if nm and nm ~= "" then return self:Plain(nm) end
   end
-  return p.n
+  return self:Plain(p.n)
 end
 
 function NR:GetProfessionIcon(pi)
   local p = self.Data.P[pi]
-  if p and GetSpellTexture then
-    local t = GetSpellTexture(p.s)
-    if t then return t end
-  end
-  return DEFAULT_ICON
+  if not p then return DEFAULT_ICON end
+  return self:GetSpellIcon(p.s) or DEFAULT_ICON
 end
 
 function NR:ItemCached(itemID)
@@ -610,55 +651,573 @@ function NR:ItemCached(itemID)
   return GetItemInfo(itemID) ~= nil
 end
 
--- Dociąga dane przedmiotu z serwera (sztuczka z tooltipem).
-local cacheTip
-function NR:RequestItem(itemID)
-  if not itemID or self:ItemCached(itemID) then return end
-  if not GameTooltip then return end
-  if not cacheTip then
-    local ok, tip = pcall(CreateFrame, "GameTooltip", "NavigatorRecCacheTooltip", UIParent, "GameTooltipTemplate")
-    if not ok or not tip then return end
-    cacheTip = tip
-    if cacheTip.SetOwner then pcall(cacheTip.SetOwner, cacheTip, UIParent, "ANCHOR_NONE") end
+-- ---------------------------------------------------------------------------
+-- tooltipy addona
+-- ---------------------------------------------------------------------------
+-- Tooltipy pokazywane przez addon (pin na mapie, przycisk przedmiotu, przycisk
+-- minimapy, przycisk trybu pinów) NIE korzystają z GameTooltip klienta. Na części
+-- klientów 3.3.5a GameTooltip jest przezroczysty albo pokazuje pustą ramkę,
+-- a my nie mamy wpływu na jego szablon. Budujemy więc własną ramkę:
+--   * tło to jednolity kolor (tekstura bez pliku) — nie zależy od żadnego MPQ,
+--   * obramowanie to cztery cienkie paski,
+--   * napisy to własne FontStringi z fontem z szablonu FrameXML, a gdyby
+--     szablon nie istniał — z fontem ustawionym wprost.
+-- Dzięki temu i tekst, i tło są zawsze czytelne.
+
+local TIP_PAD_X, TIP_PAD_Y = 12, 9
+local TIP_LINE_H = 14
+local TIP_MIN_W = 80
+local TIP_MAX_LINES = 60
+local TIP_BG = { 0.05, 0.05, 0.09, 0.95 }
+local TIP_BORDER = { 0.45, 0.45, 0.58, 1 }
+local TIP_FONT = "Fonts\\FRIZQT__.TTF"
+local TIP_FONT_SIZE = 11
+
+local TIP_ANCHORS = {
+  ANCHOR_RIGHT = { "LEFT", "RIGHT", 10, 0 },
+  ANCHOR_LEFT = { "RIGHT", "LEFT", -10, 0 },
+  ANCHOR_TOP = { "BOTTOM", "TOP", 0, 10 },
+  ANCHOR_BOTTOM = { "TOP", "BOTTOM", 0, -10 },
+  ANCHOR_NONE = { "CENTER", "CENTER", 0, 0 },
+}
+
+local Tip = {}
+Tip.__index = Tip
+
+local function newTipFrame(name)
+  local f = CreateFrame("Frame", name, UIParent)
+  f:SetFrameStrata("TOOLTIP")
+  f:Hide()
+  if f.SetClampedToScreen then pcall(f.SetClampedToScreen, f, true) end
+
+  -- tło: jednolity kolor, bez żadnego pliku tekstury
+  local bg = f:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetTexture(TIP_BG[1], TIP_BG[2], TIP_BG[3], TIP_BG[4])
+  f.nrBackground = bg
+
+  local function edge(p1, p2, horizontal)
+    local t = f:CreateTexture(nil, "BORDER")
+    t:SetTexture(TIP_BORDER[1], TIP_BORDER[2], TIP_BORDER[3], TIP_BORDER[4])
+    t:SetPoint(p1, 0, 0)
+    t:SetPoint(p2, 0, 0)
+    if horizontal then t:SetHeight(1) else t:SetWidth(1) end
+    return t
   end
-  pcall(cacheTip.SetHyperlink, cacheTip, "item:" .. itemID)
+  f.nrBorders = {
+    edge("TOPLEFT", "TOPRIGHT", true),
+    edge("BOTTOMLEFT", "BOTTOMRIGHT", true),
+    edge("TOPLEFT", "BOTTOMLEFT", false),
+    edge("TOPRIGHT", "BOTTOMRIGHT", false),
+  }
+  return f
 end
 
--- ---------------------------------------------------------------------------
--- stan gracza
--- ---------------------------------------------------------------------------
+function Tip:Line(i)
+  local fs = self.lines[i]
+  if fs then return fs end
+  local f = self.frame
+  fs = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  fs:SetJustifyH("LEFT")
+  fs:SetPoint("TOPLEFT", f, "TOPLEFT", TIP_PAD_X, -(TIP_PAD_Y + (i - 1) * TIP_LINE_H))
+  -- szablon FontString z FrameXML; gdyby klient go nie miał, ustawiamy font wprost
+  if fs.GetFont and fs.SetFont then
+    local ok, font = pcall(fs.GetFont, fs)
+    if ok and font == nil then pcall(fs.SetFont, fs, TIP_FONT, TIP_FONT_SIZE) end
+  end
+  self.lines[i] = fs
+  return fs
+end
 
-function NR:IsKnown(sid)
-  if IsSpellKnown then
-    local ok, known = pcall(IsSpellKnown, sid)
-    if ok and known then return true end
+function Tip:ClearLines()
+  for i = 1, #self.lines do
+    local fs = self.lines[i]
+    if fs and fs.Hide then fs:Hide() end
+  end
+  self.count = 0
+end
+
+function Tip:AddOneLine(text, r, g, b)
+  if self.count >= TIP_MAX_LINES then return end
+  local i = self.count + 1
+  local fs = self:Line(i)
+  fs:SetText(text or "")
+  if fs.SetTextColor then fs:SetTextColor(r or 1, g or 1, b or 1) end
+  if fs.Show then fs:Show() end
+  self.count = i
+end
+
+-- Tekst z "\n" (np. podpowiedź minimapy) rozkładamy na osobne wiersze: każda
+-- linia tooltipa ma stałą wysokość, więc dwa wiersze w jednym napisie by się
+-- nałożyły.
+function Tip:AddLine(text, r, g, b)
+  if type(text) ~= "string" or not string.find(text, "\n", 1, true) then
+    return self:AddOneLine(text, r, g, b)
+  end
+  local pos = 1
+  while pos <= #text do
+    local s, e = string.find(text, "\n", pos, true)
+    if not s then
+      self:AddOneLine(string.sub(text, pos), r, g, b)
+      break
+    end
+    self:AddOneLine(string.sub(text, pos, s - 1), r, g, b)
+    pos = e + 1
+  end
+end
+
+function Tip:NumLines() return self.count end
+
+function Tip:SetOwner(owner, anchor)
+  self.owner = owner
+  self.anchor = anchor or "ANCHOR_RIGHT"
+end
+
+function Tip:Layout()
+  local w = 0
+  for i = 1, self.count do
+    local fs = self.lines[i]
+    if fs and fs.GetStringWidth then
+      local ok, sw = pcall(fs.GetStringWidth, fs)
+      if ok and type(sw) == "number" and sw > w then w = sw end
+    end
+  end
+  local width = w + 2 * TIP_PAD_X
+  if width < TIP_MIN_W then width = TIP_MIN_W end
+  local n = self.count > 0 and self.count or 1
+  self.frame:SetWidth(width)
+  self.frame:SetHeight(n * TIP_LINE_H + 2 * TIP_PAD_Y)
+end
+
+function Tip:Show()
+  self:Layout()
+  local a = TIP_ANCHORS[self.anchor] or TIP_ANCHORS.ANCHOR_RIGHT
+  local f = self.frame
+  f:ClearAllPoints()
+  if self.owner then
+    f:SetPoint(a[1], self.owner, a[2], a[3], a[4])
+  else
+    f:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+  end
+  f:Show()
+end
+
+function Tip:Hide()
+  if self.frame and self.frame.Hide then self.frame:Hide() end
+end
+
+function Tip:IsShown()
+  if not (self.frame and self.frame.IsShown) then return false end
+  return self.frame:IsShown() and true or false
+end
+
+function NR:CreateTooltip(name)
+  if not (CreateFrame and UIParent) then return nil end
+  local ok, f = pcall(newTipFrame, name)
+  if not ok or not f then return nil end
+  return setmetatable({
+    frame = f, lines = {}, count = 0, owner = nil, anchor = "ANCHOR_RIGHT",
+  }, Tip)
+end
+
+local sharedTip
+function NR:GetTip()
+  if not sharedTip then sharedTip = self:CreateTooltip("NavigatorRecTooltip") end
+  return sharedTip
+end
+
+-- Ukryta ramka pomocnicza (GameTooltip z szablonem): dociąga dane przedmiotu
+-- z serwera i dostarcza treść prawdziwego tooltipa przedmiotu, z której
+-- korzysta własny tooltip addona.
+local cacheTip
+local CACHE_TIP_NAME = "NavigatorRecCacheTooltip"
+
+function NR:GetCacheTip()
+  if cacheTip then return cacheTip end
+  if not (CreateFrame and UIParent) then return nil end
+  local ok, tip = pcall(CreateFrame, "GameTooltip", CACHE_TIP_NAME, UIParent, "GameTooltipTemplate")
+  if not ok or not tip then return nil end
+  if tip.SetOwner then pcall(tip.SetOwner, tip, UIParent, "ANCHOR_NONE") end
+  cacheTip = tip
+  return tip
+end
+
+function NR:RequestItem(itemID)
+  if not itemID or self:ItemCached(itemID) then return end
+  local tip = self:GetCacheTip()
+  if not tip or not tip.SetHyperlink then return end
+  pcall(tip.SetHyperlink, tip, "item:" .. itemID)
+  -- SetHyperlink w 3.3.5a sam POKAZUJE tooltip (StaticPopup.xml, ItemRef.lua),
+  -- a ten służy wyłącznie do dociągnięcia danych przedmiotu — chowamy go od razu,
+  -- żeby na ekranie nie zostawała pusta ramka
+  if tip.Hide then pcall(tip.Hide, tip) end
+end
+
+-- Czyta gotowe linie tooltipa przedmiotu z ukrytej ramki pomocniczej. Dzięki
+-- temu własny tooltip addona pokazuje prawdziwą treść przedmiotu (nazwę, poziom,
+-- statystyki), ale z gwarantowanym tłem i czytelnym tekstem.
+function NR:ReadItemLines(itemID, link)
+  local tip = self:GetCacheTip()
+  if not tip or not tip.SetHyperlink then return nil end
+  local ok = pcall(tip.SetHyperlink, tip, link or ("item:" .. itemID))
+  if tip.Hide then pcall(tip.Hide, tip) end
+  if not ok then return nil end
+
+  local n = 0
+  if tip.NumLines then
+    local okN, v = pcall(tip.NumLines, tip)
+    if okN and type(v) == "number" then n = v end
+  end
+  if n <= 0 then return nil end
+  if not tip.GetName then return nil end
+  local name = tip:GetName()
+  if type(name) ~= "string" or name == "" then return nil end
+
+  local out = {}
+  for i = 1, n do
+    local left = _G[name .. "TextLeft" .. i]
+    local right = _G[name .. "TextRight" .. i]
+    local lt = (left and left.GetText) and left:GetText() or nil
+    local rt = (right and right.GetText) and right:GetText() or nil
+    if type(lt) ~= "string" or lt == "" then lt = nil end
+    if type(rt) ~= "string" or rt == "" then rt = nil end
+    if lt or rt then
+      local r, g, b = 1, 1, 1
+      if left and left.GetTextColor then
+        local okC, cr, cg, cb = pcall(left.GetTextColor, left)
+        if okC and type(cr) == "number" and type(cg) == "number" and type(cb) == "number" then
+          r, g, b = cr, cg, cb
+        end
+      end
+      local text = lt or rt
+      if lt and rt then text = lt .. "   " .. rt end
+      tinsert(out, { text = text, r = r, g = g, b = b })
+    end
+  end
+  if #out == 0 then return nil end
+  return out
+end
+
+local function qualityColor(q)
+  local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q]
+  if c and c.r then return c.r, c.g, c.b end
+  return 1, 1, 1
+end
+
+-- Wypełnia własny tooltip danymi przedmiotu: prawdziwą treścią z klienta, a gdy
+-- klient przedmiotu nie zna — nazwą z bazy i tym, co mamy.
+function NR:FillItemTip(tip, itemID, link)
+  if not tip or not itemID then return false end
+  tip:ClearLines()
+
+  local lines = self:ReadItemLines(itemID, link)
+  if lines then
+    for i = 1, #lines do
+      tip:AddLine(lines[i].text, lines[i].r, lines[i].g, lines[i].b)
+    end
+    return true
+  end
+
+  local name, quality, itemLevel, minLevel
+  if GetItemInfo then
+    local ok, n, _, q, il, ml = pcall(GetItemInfo, itemID)
+    if ok then name, quality, itemLevel, minLevel = n, q, il, ml end
+  end
+  name = name or self:GetItemName(itemID)
+  local r, g, b = qualityColor(quality)
+  tip:AddLine(name, r, g, b)
+  if type(itemLevel) == "number" and itemLevel > 0 then
+    tip:AddLine(self:T("tip_item_level", itemLevel), 1, 0.82, 0)
+  end
+  if type(minLevel) == "number" and minLevel > 0 then
+    tip:AddLine(self:T("tip_req_level", minLevel), 1, 0.82, 0)
   end
   return false
 end
 
-function NR:ScanSkills()
-  local skills = {}
-  if not (GetNumSkillLines and GetSkillLineInfo) then
-    self.skills = skills
-    return
+-- Inicjalizacja modułu w pcall: błąd jednego modułu nie może wyłączyć
+-- pozostałych (np. przycisku minimapy).
+function NR:InitModule(mod, name)
+  if type(mod) ~= "table" or type(mod.Init) ~= "function" then return false end
+  local ok, err = pcall(mod.Init, mod)
+  if not ok then
+    self:Printf(self:T("msg_init_error"), tostring(name), tostring(err))
+    return false
   end
+  return true
+end
+
+-- ---------------------------------------------------------------------------
+-- stan gracza: książka zaklęć, znane receptury, wykryte profesje
+-- ---------------------------------------------------------------------------
+
+-- Wyciąga numer z linku "|H<typ>:<id>" albo z gołego "<typ>:<id>".
+local function linkNumber(link, kind)
+  if type(link) ~= "string" then return nil end
+  local id = match(link, "|H" .. kind .. ":(%d+)")
+  if not id then
+    local prefix = kind .. ":"
+    if sub(link, 1, #prefix) == prefix then
+      id = match(link, "^" .. kind .. ":(%d+)")
+    end
+  end
+  return tonumber(id)
+end
+
+-- Skan książki zaklęć gracza.
+--
+-- 3.3.5a (SpellBookFrame.lua): GetNumSpellTabs() i GetSpellTabInfo(i) zwracają
+-- nazwę zakładki, offset oraz liczbę zaklęć, a indeksy w zakładce to
+-- offset+1 .. offset+numSpells — dokładnie tak liczy je SpellBook_GetSpellID.
+-- ID zaklęcia czytamy z GetSpellLink(index, BOOKTYPE_SPELL), które zwraca dwa
+-- linki; drugi (tradeSkillLink) bywa linkiem "enchant:" z ID zaklęcia receptury.
+--
+-- Gdy klient nie zwraca linków, zapisujemy nazwy zaklęć i porównujemy je
+-- z nazwami receptur — to ostatnia deska ratunku, włączana tylko wtedy, gdy
+-- nie udało się odczytać ani jednego ID.
+--
+-- Niezależnie od książki pytamy IsSpellKnown o każdą recepturę z bazy — raz,
+-- podczas skanu. Dzięki temu filtrowanie listy (przy pełnej bazie to kilka
+-- tysięcy pozycji na jedno odświeżenie) nie wykonuje zapytań do klienta.
+function NR:ScanSpellbook()
+  local known, recipes, names, tabNames = {}, {}, {}, {}
+  local info = { tabs = 0, scanned = 0, linked = 0, api = 0 }
+  local bookType = BOOKTYPE_SPELL or "spell"
+  local seen = {}
+
+  local function addKnown(id, fromEnchant)
+    if not id then return end
+    known[id] = true
+    if D.R[id] then
+      recipes[id] = true
+    elseif fromEnchant then
+      -- link "enchant:" niesie ID ZAKLĘCIA receptury; dopiero gdy to nie receptura,
+      -- numer bywa ID ulepszenia i sięgamy po indeks ulepszeń (jak w tooltipie)
+      local list = self.idx and self.idx.enchantRecipes[id]
+      if list then
+        for _, sid in ipairs(list) do
+          known[sid] = true
+          recipes[sid] = true
+        end
+      end
+    end
+  end
+
+  if IsSpellKnown then
+    for sid in pairs(D.R) do
+      local ok, k = pcall(IsSpellKnown, sid)
+      if ok and k then
+        known[sid] = true
+        recipes[sid] = true
+        info.api = info.api + 1
+      end
+    end
+  end
+
+  if not (GetNumSpellTabs and GetSpellTabInfo) then
+    self.knownSpells, self.knownRecipes = known, recipes
+    self.spellbookNames, self.spellTabNames = names, tabNames
+    self.scanInfo = info
+    self.useNameFallback = false
+    return info
+  end
+
+  local okTabs, nTabs = pcall(GetNumSpellTabs)
+  if not okTabs then nTabs = 0 end
+  nTabs = tonumber(nTabs) or 0
+  info.tabs = nTabs
+
+  for t = 1, nTabs do
+    local ok, tname, _, offset, numSpells, hOffset, hNum = pcall(GetSpellTabInfo, t)
+    if ok then
+      if tname and tname ~= "" then tabNames[self:Normalize(tname)] = true end
+      offset, numSpells = tonumber(offset), tonumber(numSpells)
+      hOffset, hNum = tonumber(hOffset), tonumber(hNum)
+      local ranges = {}
+      if offset and numSpells and numSpells > 0 then tinsert(ranges, { offset, numSpells }) end
+      -- zakres "najwyższej rangi" (gdy CVar ShowAllSpellRanks jest wyłączony)
+      if hOffset and hNum and hNum > 0 then tinsert(ranges, { hOffset, hNum }) end
+      for _, rg in ipairs(ranges) do
+        local first = rg[1] + 1
+        local last = rg[1] + rg[2]
+        if last - first > 2048 then last = first + 2048 end
+        for i = first, last do
+          if not seen[i] then
+            seen[i] = true
+            info.scanned = info.scanned + 1
+            if GetSpellLink then
+              local okL, l1, l2 = pcall(GetSpellLink, i, bookType)
+              if okL then
+                local s1, e1 = linkNumber(l1, "spell"), linkNumber(l1, "enchant")
+                local s2, e2 = linkNumber(l2, "spell"), linkNumber(l2, "enchant")
+                if s1 or e1 or s2 or e2 then info.linked = info.linked + 1 end
+                addKnown(s1, false)
+                addKnown(s2, false)
+                addKnown(e1, true)
+                addKnown(e2, true)
+              end
+            end
+            if GetSpellName then
+              local okN, nm = pcall(GetSpellName, i, bookType)
+              if okN and nm and nm ~= "" then names[self:Normalize(nm)] = true end
+            end
+          end
+        end
+      end
+    end
+  end
+
+  self.knownSpells, self.knownRecipes = known, recipes
+  self.spellbookNames, self.spellTabNames = names, tabNames
+  self.scanInfo = info
+  self.useNameFallback = (info.scanned > 0 and info.linked == 0)
+  return info
+end
+
+-- Czy gracz zna recepturę. Odpowiedź pochodzi ze skanu (książka zaklęć
+-- i IsSpellKnown), więc filtrowanie listy nie odpytuje klienta.
+function NR:IsKnown(sid)
+  local kr = self.knownRecipes
+  if kr and kr[sid] then return true end
+  if self.useNameFallback and self.spellbookNames then
+    local n = self:GetNormalizedRecipeName(sid)
+    if n ~= "" and self.spellbookNames[n] then return true end
+  end
+  return false
+end
+
+-- Wykrywa profesje gracza. Źródła są cztery, bo każde bywa niepełne:
+--   * lista umiejętności (GetSkillLineInfo) — daje też poziom,
+--   * zaklęcie profesji w książce (D.P[pi].s, np. 51304 "Alchemy"),
+--   * nazwa zakładki książki zaklęć,
+--   * IsSpellKnown dla zaklęcia profesji.
+function NR:ScanSkills()
+  local skills, maxRanks, myProfs = {}, {}, {}
   local byName = {}
   for pi, p in pairs(self.Data.P) do
-    byName[p.n] = pi
+    byName[self:Normalize(p.n)] = pi
     if GetSpellInfo then
       local nm = GetSpellInfo(p.s)
-      if nm and nm ~= "" then byName[nm] = pi end
+      if nm and nm ~= "" then byName[self:Normalize(nm)] = pi end
     end
   end
-  local n = GetNumSkillLines() or 0
-  for i = 1, n do
-    local name, isHeader, _, skillRank = GetSkillLineInfo(i)
-    if name and name ~= "" and not isHeader then
-      local pi = byName[name]
-      if pi then skills[pi] = skillRank or 0 end
+
+  if GetNumSkillLines and GetSkillLineInfo then
+    local n = GetNumSkillLines() or 0
+    for i = 1, n do
+      local name, isHeader, _, skillRank, skillMaxRank = GetSkillLineInfo(i)
+      if name and name ~= "" and not isHeader then
+        local pi = byName[self:Normalize(name)]
+        if pi then
+          local rank = tonumber(skillRank)
+          -- skill line z rankiem 0 to porzucona profesja — nie zaliczamy jej
+          -- do „moich profesji" (pozostałe źródła nadal ją wykrywają)
+          if rank == nil or rank > 0 then
+            skills[pi] = rank or 0
+            maxRanks[pi] = skillMaxRank or 0
+            myProfs[pi] = true
+          end
+        end
+      end
     end
   end
+
+  local ks = self.knownSpells
+  if ks then
+    for pi, p in pairs(self.Data.P) do
+      if ks[p.s] then myProfs[pi] = true end
+    end
+  end
+
+  local tabs = self.spellTabNames
+  if tabs then
+    for pi, p in pairs(self.Data.P) do
+      if tabs[self:Normalize(p.n)] or tabs[self:Normalize(self:GetProfessionName(pi))] then
+        myProfs[pi] = true
+      end
+    end
+  end
+
+  if IsSpellKnown then
+    for pi, p in pairs(self.Data.P) do
+      local ok, known = pcall(IsSpellKnown, p.s)
+      if ok and known then myProfs[pi] = true end
+    end
+  end
+
   self.skills = skills
+  self.skillMax = maxRanks
+  self.myProfs = myProfs
+end
+
+function NR:HasProfession(pi)
+  if not pi or pi == 0 then return true end
+  if self.myProfs and self.myProfs[pi] then return true end
+  local sk = self.skills
+  return (sk ~= nil and sk[pi] ~= nil) or false
+end
+
+function NR:MyProfs()
+  local out = {}
+  for pi in pairs(self.Data.P) do
+    if self:HasProfession(pi) then tinsert(out, pi) end
+  end
+  sort(out)
+  return out
+end
+
+function NR:ScanAll()
+  self:ScanSpellbook()
+  self:ScanSkills()
+end
+
+function NR:RefreshAfterScan()
+  local gui = self.GUI
+  if not gui or not gui.frame then return end
+  gui:UpdateLabels()
+  gui:RefreshList()
+  if gui.selected then gui:RefreshDetails() end
+end
+
+-- Prosi serwer o aktualną książkę zaklęć i od razu ją skanuje. Książka bywa
+-- gotowa dopiero po chwili od wejścia do świata, stąd ponowne skany.
+function NR:RequestSpellbook()
+  if UpdateSpells then pcall(UpdateSpells) end
+  self:ScanAll()
+end
+
+-- SPELLS_CHANGED potrafi przyjść serią — skanujemy raz, z opóźnieniem.
+function NR:ScheduleScan(delay)
+  if self.scanPending then return end
+  self.scanPending = true
+  self:After(delay or 0.3, function()
+    self.scanPending = false
+    self:ScanAll()
+    self:RefreshAfterScan()
+  end)
+end
+
+function NR:PrintScan()
+  local info = self.scanInfo or { tabs = 0, scanned = 0, linked = 0, api = 0 }
+  self:Printf(self:T("msg_scan_book"), info.tabs or 0, info.scanned or 0, info.linked or 0)
+  self:Printf(self:T("msg_scan_api"), info.api or 0)
+  local nKnown, nAll = 0, 0
+  if self.idx then
+    for _, list in pairs(self.idx.profRecipes) do
+      for _, sid in ipairs(list) do
+        nAll = nAll + 1
+        if self:IsKnown(sid) then nKnown = nKnown + 1 end
+      end
+    end
+  end
+  self:Printf(self:T("msg_scan_known"), nKnown, nAll)
+  local names = {}
+  for _, pi in ipairs(self:MyProfs()) do
+    local rank = self.skills and self.skills[pi]
+    tinsert(names, self:GetProfessionName(pi) .. (rank and (" " .. tostring(rank)) or ""))
+  end
+  self:Print(self:T("msg_scan_profs") .. " " ..
+    (#names > 0 and concat(names, ", ") or self:T("msg_scan_none")))
 end
 
 function NR:SkillColor(profIdx, sid)
@@ -744,20 +1303,23 @@ end
 function NR:FactionName(fid)
   if GetFactionInfoByID then
     local name = GetFactionInfoByID(fid)
-    if name and name ~= "" then return name end
+    if name and name ~= "" then return self:Plain(name) end
   end
   local f = self.Data.F[fid]
-  return f or ("#" .. tostring(fid))
+  if f then return self:Plain(f) end
+  return "#" .. tostring(fid)
 end
 
 function NR:StandingName(fid, rank)
   if GetFactionInfoByID then
     local _, _, _, _, _, rankName = GetFactionInfoByID(fid)
-    if rankName and rankName ~= "" then return rankName end
+    if rankName and rankName ~= "" then return self:Plain(rankName) end
   end
   local L = self.L or self.Locales.pl
   local st = L and L.standings
-  return (st and st[rank]) or ("#" .. tostring(rank))
+  local s = st and st[rank]
+  if s then return self:Plain(s) end
+  return "#" .. tostring(rank)
 end
 
 function NR:GetNPCIcon(nid)
@@ -785,16 +1347,19 @@ function NR:OnEvent(event, arg1)
   if event == "ADDON_LOADED" then
     if arg1 == addonName then self:Init() end
   elseif event == "PLAYER_ENTERING_WORLD" then
-    self:ScanSkills()
+    self:RequestSpellbook()
     self:TrackZone()
+    self:RefreshAfterScan()
+    -- książka zaklęć bywa gotowa dopiero po chwili od wejścia do świata
+    self:After(2, function() self:ScanAll(); self:RefreshAfterScan() end)
+    self:After(6, function() self:ScanAll(); self:RefreshAfterScan() end)
   elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" or event == "ZONE_CHANGED_NEW_AREA" then
     self:TrackZone()
     if self.Map then self.Map:Update() end
   elseif event == "SKILL_LINES_CHANGED" then
-    self:ScanSkills()
-    if self.GUI then self.GUI:RefreshList() end
+    self:ScheduleScan(0.2)
   elseif event == "LEARNED_SPELL_IN_TAB" or event == "SPELLS_CHANGED" then
-    if self.GUI then self.GUI:RefreshList() end
+    self:ScheduleScan(0.2)
   elseif event == "WORLD_MAP_UPDATE" then
     if self.Map then self.Map:Update() end
   end
@@ -817,16 +1382,18 @@ function NR:Init()
   if db.filter == nil then db.filter = "all" end
   if db.sort == nil then db.sort = "skill" end
   if db.prof == nil then db.prof = 0 end
+  if db.mode == nil then db.mode = "mine" end
   self.db = db
 
   self:BuildIndexes()
-  self:ScanSkills()
+  self:ScanAll()
   self:SetLanguage(db.lang or "pl")
 
-  if self.Tooltip then self.Tooltip:Init() end
-  if self.Map then self.Map:Init() end
-  if self.GUI then self.GUI:Init() end
-  if self.Minimap then self.Minimap:Init() end
+  -- każdy moduł inicjalizujemy osobno: błąd jednego nie może wyłączyć reszty
+  self:InitModule(self.Tooltip, "Tooltip")
+  self:InitModule(self.Map, "Map")
+  self:InitModule(self.GUI, "GUI")
+  self:InitModule(self.Minimap, "Minimap")
   self:TrackZone()
   self:Print(self:T("msg_loaded"))
 end
@@ -846,6 +1413,8 @@ function NR:PrintHelp()
   self:Print(self:T("help_open"))
   self:Print(self:T("help_prof"))
   self:Print(self:T("help_search"))
+  self:Print(self:T("help_mode"))
+  self:Print(self:T("help_scan"))
   self:Print(self:T("help_map"))
   self:Print(self:T("help_coords"))
   self:Print(self:T("help_lang"))
@@ -893,6 +1462,15 @@ function NR:SlashCommand(msg)
       self.GUI:Show()
       self.GUI:SetSearch(rest or "")
     end
+  elseif cmd == "mode" or cmd == "tryb" then
+    local mode = lower(rest or "")
+    if mode == "all" or mode == "wszystkie" then mode = "all" else mode = "mine" end
+    if self.GUI then self.GUI:SetMode(mode) end
+    self:Print(self:T("msg_mode") .. " " .. mode)
+  elseif cmd == "scan" or cmd == "skan" then
+    self:RequestSpellbook()
+    self:RefreshAfterScan()
+    self:PrintScan()
   elseif cmd == "map" then
     local mode = lower(rest or "all")
     if mode ~= "all" and mode ~= "sel" and mode ~= "off" then mode = "all" end
