@@ -52,7 +52,8 @@ mapie.
   zakotwiczona do jego narożników, więc nigdy nie zasłania tekstu ani tła
   klienta — na zdrowym kliencie jest niewidoczna. Tryby: `/nr tipbg auto`
   (domyślnie), `on` (zawsze — na wypadek przezroczystej tekstury tła w MPQ) i
-  `off`. Samo `/nr tipbg` wypisuje, co addon widzi o tle obu tooltipów.
+  `off`. Samo `/nr tipbg` wypisuje, co addon widzi o tle obu tooltipów, a w
+  trybie `auto` z widocznym tłem podpowiada `/nr tipbg on`.
 - **Alt + klik** na przedmiocie, zaklęciu albo ulepszeniu otwiera powiązaną
   recepturę w oknie addona.
 - Filtrowanie (znane / nieznane / dostępne), wyszukiwanie (działa też bez
@@ -161,13 +162,13 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
 - Składnia Lua wszystkich plików (w tym `Data.lua`, 967,8 KB) — bez błędów.
 - Zgodność z Lua 5.1 (klient 3.3.5a): skan konstrukcji niedostępnych w 5.1
   (`goto`, `table.unpack`, `//`, `io`/`os`/`require`) — brak trafień.
-- Wykonanie kodu na mocku API WoW: **796 kontroli, 0 błędów** (w wariantach
-  bez metod tła: 769), w pięciu wariantach środowiska (domyślnym, bez
+- Wykonanie kodu na mocku API WoW: **822 kontrole, 0 błędów** (w wariantach
+  bez metod tła: 771), w pięciu wariantach środowiska (domyślnym, bez
   `hooksecurefunc`, bez `SetBackdrop`, bez fontów z szablonów FrameXML oraz ze
   wszystkimi brakami naraz).
   Testy działają pod Lua 5.3 (fengari), więc zachowanie specyficzne dla 5.1
   jest sprawdzane osobno.
-- Test mutacyjny: **103 celowe uszkodzenia** (usunięte resolvery tooltipa,
+- Test mutacyjny: **116 celowych uszkodzeń** (usunięte resolvery tooltipa,
   dopasowanie linku po tekście nazwy, `SetSpell` traktujący indeks spellbooka
   jak ID receptury, zły krok i odwrócony kierunek kółka myszy, brak
   `EnableMouseWheel`, zepsuty `OnVerticalScroll`, domyślny krok strzałek paska,
@@ -206,10 +207,18 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
   profesji (`UNKNOWN`) skanowane mimo wszystko, dopasowanie po nazwie wiersza,
   gdy nazwa profesji jest bazie nieznana, diagnostyka `/nr scan` bez ostrzeżenia
   o niegotowym oknie, brak tła tooltipa uznany za widoczne, podkład w tej samej
-  warstwie co tooltip albo bez kotwic, tło podkładu z pliku MPQ albo w warstwie
+  warstwie co tooltip albo bez kotwic, podkład w zarezerwowanej warstwie
+  `WORLD` nad tooltipem w `BACKGROUND`, brak sprawdzenia warstwy po jej
+  ustawieniu, odwrócony warunek warstwy, podkład pokazany dla ukrytego
+  tooltipa, odmowa warstwy przerywająca budowę podkładu, błąd `GetBackdrop`
+  albo `GetBackdropColor` uznany za brak tła, wcięcie kotwic 12 px zamiast 2,
+  własny rozmiar podkładu zamiast kotwic, linie obramowania w `OVERLAY` albo
+  4 px grubości, brak wskazówki o trybie `on` przy widocznym tle, wskazówka
+  o trybie `on` bez tła, brak wskazówki o trybie `auto` w trybie `off`, tło
+  podkładu z pliku MPQ albo w warstwie
   `OVERLAY`, tryby `on`/`off` bez skutku, `/nr tipbg` bez diagnostyki, domyślny
   tryb `on`) —
-  **wszystkie 103 wykryte**.
+  **wszystkie 116 wykrytych**.
 - Audyt nazw API względem katalogu funkcji i metod wyekstrahowanego z silnika
   3.3.5a: wszystkie użyte funkcje globalne, metody ramek i tooltipa, szablony
   `CreateFrame`, obiekty fontów, zdarzenia i handlery skryptów istnieją
@@ -276,7 +285,13 @@ to jest to do zgłoszenia.
   porównania przedmiotów (`ShoppingTooltip1..3`) i inne ramki tooltipów klienta
   nie są objęte. Tryb `auto` wykrywa brak `Backdrop` oraz kolor tła z `alpha 0`;
   nie wykryje przezroczystej tekstury tła w MPQ (wtedy `GetBackdrop` zwraca
-  poprawne tło) — w takim przypadku pomaga `/nr tipbg on`.
+  poprawne tło) — w takim przypadku pomaga `/nr tipbg on`, a diagnostyka
+  `/nr tipbg` sama to podpowiada.
+- Podkład leży w warstwie niższej niż tooltip i addon sprawdza to po każdym
+  ustawieniu warstwy. Gdy klient odmówi zmiany warstwy albo tooltip jest
+  w najniższej przypisywalnej warstwie (`BACKGROUND`) lub w warstwie spoza
+  listy 3.3.5a, podkład nie jest pokazywany — nigdy nie zasłania tekstu
+  tooltipa. Podkład znika razem z tooltipem, także gdy ten ukryje inny addon.
 
 ## Regeneracja bazy
 

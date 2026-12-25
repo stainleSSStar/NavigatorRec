@@ -237,23 +237,43 @@ local TIPBG = { 0.05, 0.05, 0.09, 0.95 }
 local TIPBG_BORDER = { 0.45, 0.45, 0.58, 1 }
 local TIPBG_INSET = 2
 local TIPBG_MIN_ALPHA = 0.05
--- Kolejność warstw ramek w 3.3.5a (od najniższej). Podkład musi być w warstwie
--- niższej niż tooltip, żeby nigdy nie zasłaniać jego tekstu ani tła klienta.
+-- Kolejność warstw ramek w 3.3.5a (od najniższej przypisywalnej; `WORLD` jest
+-- zarezerwowane i klient go nie przypisze). Podkład musi być w warstwie niższej
+-- niż tooltip, żeby nigdy nie zasłaniać jego tekstu ani tła klienta.
 local STRATA = {
-  "WORLD", "BACKGROUND", "LOW", "MEDIUM", "HIGH",
+  "BACKGROUND", "LOW", "MEDIUM", "HIGH",
   "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP",
 }
 
+local function strataIndex(name)
+  for i = 1, #STRATA do
+    if STRATA[i] == name then return i end
+  end
+end
+
 -- Warstwa niższa niż warstwa tooltipa; nil, gdy nie da się jej ustalić albo
--- tooltip jest już w najniższej (wtedy nie ma gdzie schować podkładu).
+-- tooltip jest już w najniższej przypisywalnej warstwie.
 local function strataBelow(tt)
   if type(tt.GetFrameStrata) ~= "function" then return nil end
   local ok, name = pcall(tt.GetFrameStrata, tt)
-  if not ok or type(name) ~= "string" then return nil end
-  for i = 2, #STRATA do
-    if STRATA[i] == name then return STRATA[i - 1] end
+  if not ok then return nil end
+  local i = strataIndex(name)
+  if not i or i < 2 then return nil end
+  return STRATA[i - 1]
+end
+
+-- Czy ramka naprawdę leży w warstwie niższej niż tooltip. Sprawdzamy to po
+-- każdej próbie ustawienia warstwy: klient może odmówić, a podkład pokazany
+-- nad tooltipem zasłaniałby jego tekst.
+local function isBelow(frame, tt)
+  if type(frame.GetFrameStrata) ~= "function" or type(tt.GetFrameStrata) ~= "function" then
+    return false
   end
-  return nil
+  local okF, fs = pcall(frame.GetFrameStrata, frame)
+  local okT, ts = pcall(tt.GetFrameStrata, tt)
+  if not okF or not okT then return false end
+  local fi, ti = strataIndex(fs), strataIndex(ts)
+  return fi ~= nil and ti ~= nil and fi < ti
 end
 
 -- Czy tooltip klienta ma własne, widoczne tło. Gdy nie da się tego ustalić
@@ -276,7 +296,9 @@ local function makeUnderlay(tt, strata)
   local ttName = (type(tt.GetName) == "function" and tt:GetName()) or "GameTooltip"
   local ok, f = pcall(function()
     local f = CreateFrame("Frame", "NavigatorRecBg" .. ttName, UIParent)
-    f:SetFrameStrata(strata)
+    -- klient może odmówić ustawienia warstwy; ramka ma być wtedy zbudowana
+    -- w całości i ukryta, a o pokazaniu decyduje isBelow w EnsureBackdrop
+    pcall(f.SetFrameStrata, f, strata)
     f:Hide()
     -- tło: jednolity kolor, bez żadnego pliku tekstury (nie zależy od MPQ)
     local bg = f:CreateTexture(nil, "BACKGROUND")
@@ -322,6 +344,12 @@ end
 -- pokazaniu tooltipa (OnShow), więc reaguje na zmianę trybu i tła klienta.
 function Tooltip:EnsureBackdrop(tt)
   if type(tt) ~= "table" then return end
+  -- tooltip ukryty (np. przez hook innego addona): podkład jest osobną ramką
+  -- pod UIParent, więc nie zniknąłby razem z nim
+  if type(tt.IsShown) == "function" then
+    local ok, shown = pcall(tt.IsShown, tt)
+    if ok and not shown then hideUnderlay(tt) return end
+  end
   local mode = self:BackdropMode()
   local want
   if mode == "on" then want = true
@@ -340,6 +368,9 @@ function Tooltip:EnsureBackdrop(tt)
     -- tooltip mógł od ostatniego razu zmienić warstwę
     pcall(under.SetFrameStrata, under, strata)
   end
+  -- klient może odmówić ustawienia warstwy (błąd albo ciche zignorowanie):
+  -- podkład nad tooltipem zasłaniałby jego tekst, więc go nie pokazujemy
+  if not isBelow(under, tt) then hideUnderlay(tt) return end
   if under.Show then pcall(under.Show, under) end
 end
 
@@ -359,20 +390,23 @@ end
 
 -- Wypisuje, co addon widzi o tle tooltipów klienta (diagnostyka /nr tipbg).
 function Tooltip:PrintBackdropState()
-  NR:Printf(NR:T("msg_tipbg_mode"), self:BackdropMode())
+  local mode = self:BackdropMode()
+  NR:Printf(NR:T("msg_tipbg_mode"), mode)
+  local allVisible = true
   for _, tt in ipairs(self.frames or {}) do
     local name = (type(tt.GetName) == "function" and tt:GetName()) or "?"
-    local bdText, bgFile, color = NR:T("msg_tipbg_unknown"), "-", "?"
+    local bdText, bgFile, color, visible = NR:T("msg_tipbg_unknown"), "-", "?", false
     if type(tt.GetBackdrop) == "function" then
       local ok, bd = pcall(tt.GetBackdrop, tt)
       if ok then
         if type(bd) == "table" and type(bd.bgFile) == "string" and bd.bgFile ~= "" then
-          bdText, bgFile = NR:T("msg_tipbg_yes"), bd.bgFile
+          bdText, bgFile, visible = NR:T("msg_tipbg_yes"), bd.bgFile, true
         else
           bdText = NR:T("msg_tipbg_no")
         end
       end
     end
+    if not visible then allVisible = false end
     if type(tt.GetBackdropColor) == "function" then
       local ok, cr, cg, cb, ca = pcall(tt.GetBackdropColor, tt)
       if ok then
@@ -388,6 +422,13 @@ function Tooltip:PrintBackdropState()
     local underOn = under ~= nil and type(under.IsShown) == "function" and under:IsShown()
     NR:Printf(NR:T("msg_tipbg_state"), name, bdText, bgFile, color, strata,
       NR:T(underOn and "msg_tipbg_under_on" or "msg_tipbg_under_off"))
+  end
+  -- Wskazówka na przypadek, którego nie da się wykryć: klient raportuje tło,
+  -- ale jego tekstura jest przezroczysta. Wtedy pomaga tylko tryb "on".
+  if mode == "off" then
+    NR:Printf(NR:T("msg_tipbg_hint_off"))
+  elseif mode == "auto" and allVisible then
+    NR:Printf(NR:T("msg_tipbg_hint_auto"))
   end
 end
 
