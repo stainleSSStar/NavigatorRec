@@ -4,7 +4,7 @@ local addonName, ns = ...
 
 local NR = ns
 NR.name = addonName
-NR.version = "1.1.1"
+NR.version = "1.1.2"
 
 local D = NavigatorRec_Data
 NR.Data = D
@@ -1817,6 +1817,7 @@ function NR:Init()
   NavigatorRecDB = db
   if db.mapMode == nil then db.mapMode = "all" end
   if db.showCoords == nil then db.showCoords = true end
+  if db.tipBg == nil then db.tipBg = "auto" end
   if db.minimap == nil then db.minimap = { hide = false, angle = 200 } end
   if db.window == nil then db.window = {} end
   if db.filter == nil then db.filter = "all" end
@@ -1866,6 +1867,7 @@ function NR:PrintHelp()
   self:Print(self:T("help_known"))
   self:Print(self:T("help_map"))
   self:Print(self:T("help_coords"))
+  self:Print(self:T("help_tipbg"))
   self:Print(self:T("help_lang"))
   self:Print(self:T("help_minimap"))
   self:Print(self:T("help_reset"))
@@ -1943,6 +1945,15 @@ function NR:SlashCommand(msg)
     self.db.showCoords = on
     if self.Map then self.Map:UpdateCoords() end
     self:Print(self:T(on and "msg_coords_on" or "msg_coords_off"))
+  elseif cmd == "tipbg" or cmd == "tlo" then
+    local mode = lower(rest or "")
+    if mode == "auto" or mode == "on" or mode == "off" then
+      if self.db then self.db.tipBg = mode end
+      if self.Tooltip then self.Tooltip:RefreshBackdrops() end
+    elseif rest then
+      self:Print(self:T("help_tipbg"))
+    end
+    if self.Tooltip then self.Tooltip:PrintBackdropState() end
   elseif cmd == "lang" or cmd == "jezyk" then
     local lang = lower(rest or "")
     if lang ~= "en" and lang ~= "pl" then

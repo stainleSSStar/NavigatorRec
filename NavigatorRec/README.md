@@ -46,6 +46,13 @@ mapie.
   pustą ramkę. Tooltip przedmiotu czyta prawdziwą treść z klienta (nazwa
   z kolorem jakości, poziom, statystyki), a gdy klient przedmiotu nie zna —
   pokazuje nazwę z bazy i poziom przedmiotu.
+- **Tło tooltipów gry**: gdy `GameTooltip` klienta nie ma widocznego tła (brak
+  `Backdrop` w szablonie albo kolor tła z `alpha 0`), addon dodaje pod nim własną
+  ramkę z jednolitym kolorem. Leży w warstwie niższej niż tooltip i jest
+  zakotwiczona do jego narożników, więc nigdy nie zasłania tekstu ani tła
+  klienta — na zdrowym kliencie jest niewidoczna. Tryby: `/nr tipbg auto`
+  (domyślnie), `on` (zawsze — na wypadek przezroczystej tekstury tła w MPQ) i
+  `off`. Samo `/nr tipbg` wypisuje, co addon widzi o tle obu tooltipów.
 - **Alt + klik** na przedmiocie, zaklęciu albo ulepszeniu otwiera powiązaną
   recepturę w oknie addona.
 - Filtrowanie (znane / nieznane / dostępne), wyszukiwanie (działa też bez
@@ -103,7 +110,7 @@ mapie.
 
 ## Instalacja
 
-1. Rozpakuj `NavigatorRec-1.1.1.zip` do katalogu `Interface/AddOns/` klienta —
+1. Rozpakuj `NavigatorRec-1.1.2.zip` do katalogu `Interface/AddOns/` klienta —
    ma powstać `Interface/AddOns/NavigatorRec/` z plikiem `NavigatorRec.toc`.
 2. Uruchom grę i wpisz `/nr`.
 3. Jeśli licznik znanych receptur pokazuje `0`, otwórz okno swojej profesji
@@ -121,6 +128,7 @@ mapie.
 | `/nr scan` | skanuje książkę zaklęć i okno rzemiosła, wypisuje diagnostykę |
 | `/nr known [clear]` | liczba znanych receptur; `clear` czyści zapis tej postaci |
 | `/nr map all\|sel\|off` | tryb pinów: wszystkie / tylko wybranej receptury / wyłączone |
+| `/nr tipbg [auto\|on\|off]` | tło tooltipów gry; bez argumentu wypisuje diagnostykę |
 | `/nr coords on\|off` | panel współrzędnych na mapie |
 | `/nr lang pl\|en` | język interfejsu |
 | `/nr minimap` | pokazuje / ukrywa przycisk minimapy |
@@ -153,12 +161,13 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
 - Składnia Lua wszystkich plików (w tym `Data.lua`, 967,8 KB) — bez błędów.
 - Zgodność z Lua 5.1 (klient 3.3.5a): skan konstrukcji niedostępnych w 5.1
   (`goto`, `table.unpack`, `//`, `io`/`os`/`require`) — brak trafień.
-- Wykonanie kodu na mocku API WoW: **746 kontroli, 0 błędów**, w pięciu
-  wariantach środowiska (domyślnym, bez `hooksecurefunc`, bez `SetBackdrop`,
-  bez fontów z szablonów FrameXML oraz ze wszystkimi brakami naraz).
+- Wykonanie kodu na mocku API WoW: **796 kontroli, 0 błędów** (w wariantach
+  bez metod tła: 769), w pięciu wariantach środowiska (domyślnym, bez
+  `hooksecurefunc`, bez `SetBackdrop`, bez fontów z szablonów FrameXML oraz ze
+  wszystkimi brakami naraz).
   Testy działają pod Lua 5.3 (fengari), więc zachowanie specyficzne dla 5.1
   jest sprawdzane osobno.
-- Test mutacyjny: **79 celowych uszkodzeń** (usunięte resolvery tooltipa,
+- Test mutacyjny: **103 celowe uszkodzenia** (usunięte resolvery tooltipa,
   dopasowanie linku po tekście nazwy, `SetSpell` traktujący indeks spellbooka
   jak ID receptury, zły krok i odwrócony kierunek kółka myszy, brak
   `EnableMouseWheel`, zepsuty `OnVerticalScroll`, domyślny krok strzałek paska,
@@ -196,8 +205,11 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
   ostrzeżenia o pominiętych nieznanych wierszach, okno rzemiosła bez nazwy
   profesji (`UNKNOWN`) skanowane mimo wszystko, dopasowanie po nazwie wiersza,
   gdy nazwa profesji jest bazie nieznana, diagnostyka `/nr scan` bez ostrzeżenia
-  o niegotowym oknie) —
-  **wszystkie 79 wykryte**.
+  o niegotowym oknie, brak tła tooltipa uznany za widoczne, podkład w tej samej
+  warstwie co tooltip albo bez kotwic, tło podkładu z pliku MPQ albo w warstwie
+  `OVERLAY`, tryby `on`/`off` bez skutku, `/nr tipbg` bez diagnostyki, domyślny
+  tryb `on`) —
+  **wszystkie 103 wykryte**.
 - Audyt nazw API względem katalogu funkcji i metod wyekstrahowanego z silnika
   3.3.5a: wszystkie użyte funkcje globalne, metody ramek i tooltipa, szablony
   `CreateFrame`, obiekty fontów, zdarzenia i handlery skryptów istnieją
@@ -259,6 +271,12 @@ to jest to do zgłoszenia.
 - Zapis znanych receptur zakłada, że receptury zna się na stałe. Porzucenie
   profesji w 3.3.5a usuwa jej receptury, ale addon nie cofa tego w zapisie —
   po porzuceniu profesji użyj `/nr known clear`, żeby wyczyścić zapis tej postaci.
+
+- Tło pod tooltipem gry obejmuje `GameTooltip` i `ItemRefTooltip`; tooltipy
+  porównania przedmiotów (`ShoppingTooltip1..3`) i inne ramki tooltipów klienta
+  nie są objęte. Tryb `auto` wykrywa brak `Backdrop` oraz kolor tła z `alpha 0`;
+  nie wykryje przezroczystej tekstury tła w MPQ (wtedy `GetBackdrop` zwraca
+  poprawne tło) — w takim przypadku pomaga `/nr tipbg on`.
 
 ## Regeneracja bazy
 

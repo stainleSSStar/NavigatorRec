@@ -219,6 +219,178 @@ local RESOLVERS = {
   end,
 }
 
+-- ---------------------------------------------------------------------------
+-- tło tooltipów gry
+-- ---------------------------------------------------------------------------
+-- Na części klientów tooltip gry nie ma tła (szablon bez <Backdrop>, kolor z
+-- alpha 0 albo podmieniona tekstura): tekst jest, ale nie ma go na czym czytać.
+-- Nie ruszamy tooltipa klienta. Dodajemy POD nim własną ramkę z jednolitym
+-- kolorem, w warstwie niższej niż tooltip i zakotwiczoną do jego narożników:
+--   * na zdrowym kliencie jest schowana za jego tłem (nic się nie zmienia),
+--   * przy braku tła widać ją i cały tekst daje się przeczytać.
+-- Tryby (/nr tipbg): auto (domyślnie) - tylko gdy klient nie ma widocznego tła,
+-- on - zawsze, off - nigdy. Tryb "on" jest zaworem na przypadek, którego nie
+-- da się wykryć: GetBackdrop zwraca poprawne tło, ale plik tekstury jest
+-- przezroczysty.
+
+local TIPBG = { 0.05, 0.05, 0.09, 0.95 }
+local TIPBG_BORDER = { 0.45, 0.45, 0.58, 1 }
+local TIPBG_INSET = 2
+local TIPBG_MIN_ALPHA = 0.05
+-- Kolejność warstw ramek w 3.3.5a (od najniższej). Podkład musi być w warstwie
+-- niższej niż tooltip, żeby nigdy nie zasłaniać jego tekstu ani tła klienta.
+local STRATA = {
+  "WORLD", "BACKGROUND", "LOW", "MEDIUM", "HIGH",
+  "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP",
+}
+
+-- Warstwa niższa niż warstwa tooltipa; nil, gdy nie da się jej ustalić albo
+-- tooltip jest już w najniższej (wtedy nie ma gdzie schować podkładu).
+local function strataBelow(tt)
+  if type(tt.GetFrameStrata) ~= "function" then return nil end
+  local ok, name = pcall(tt.GetFrameStrata, tt)
+  if not ok or type(name) ~= "string" then return nil end
+  for i = 2, #STRATA do
+    if STRATA[i] == name then return STRATA[i - 1] end
+  end
+  return nil
+end
+
+-- Czy tooltip klienta ma własne, widoczne tło. Gdy nie da się tego ustalić
+-- (klient bez GetBackdrop), zwracamy true: bez wiedzy nic nie dodajemy.
+local function hasVisibleBackdrop(tt)
+  if type(tt.GetBackdrop) ~= "function" then return true end
+  local ok, bd = pcall(tt.GetBackdrop, tt)
+  if not ok then return true end
+  if type(bd) ~= "table" then return false end
+  if type(bd.bgFile) ~= "string" or bd.bgFile == "" then return false end
+  if type(tt.GetBackdropColor) == "function" then
+    local okC, cr, cg, cb, ca = pcall(tt.GetBackdropColor, tt)
+    if okC and type(ca) == "number" and ca < TIPBG_MIN_ALPHA then return false end
+  end
+  return true
+end
+
+local function makeUnderlay(tt, strata)
+  if not (CreateFrame and UIParent) then return nil end
+  local ttName = (type(tt.GetName) == "function" and tt:GetName()) or "GameTooltip"
+  local ok, f = pcall(function()
+    local f = CreateFrame("Frame", "NavigatorRecBg" .. ttName, UIParent)
+    f:SetFrameStrata(strata)
+    f:Hide()
+    -- tło: jednolity kolor, bez żadnego pliku tekstury (nie zależy od MPQ)
+    local bg = f:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints()
+    bg:SetTexture(TIPBG[1], TIPBG[2], TIPBG[3], TIPBG[4])
+    f.nrBackground = bg
+    local function edge(p1, p2, horizontal)
+      local t = f:CreateTexture(nil, "BORDER")
+      t:SetTexture(TIPBG_BORDER[1], TIPBG_BORDER[2], TIPBG_BORDER[3], TIPBG_BORDER[4])
+      t:SetPoint(p1, 0, 0)
+      t:SetPoint(p2, 0, 0)
+      if horizontal then t:SetHeight(1) else t:SetWidth(1) end
+      return t
+    end
+    f.nrBorders = {
+      edge("TOPLEFT", "TOPRIGHT", true),
+      edge("BOTTOMLEFT", "BOTTOMRIGHT", true),
+      edge("TOPLEFT", "BOTTOMLEFT", false),
+      edge("TOPRIGHT", "BOTTOMRIGHT", false),
+    }
+    -- kotwice do narożników tooltipa: podkład zawsze ma jego rozmiar, także
+    -- gdy klient zmienia rozmiar tooltipa po pokazaniu
+    f:SetPoint("TOPLEFT", tt, "TOPLEFT", TIPBG_INSET, -TIPBG_INSET)
+    f:SetPoint("BOTTOMRIGHT", tt, "BOTTOMRIGHT", -TIPBG_INSET, TIPBG_INSET)
+    return f
+  end)
+  if not ok or type(f) ~= "table" then return nil end
+  return f
+end
+
+local function hideUnderlay(tt)
+  local under = tt.__nrUnderlay
+  if under and under.Hide then pcall(under.Hide, under) end
+end
+
+function Tooltip:BackdropMode()
+  local mode = NR.db and NR.db.tipBg
+  if mode ~= "on" and mode ~= "off" then mode = "auto" end
+  return mode
+end
+
+-- Pokazuje albo ukrywa podkład pod tooltipem klienta. Wołane przy każdym
+-- pokazaniu tooltipa (OnShow), więc reaguje na zmianę trybu i tła klienta.
+function Tooltip:EnsureBackdrop(tt)
+  if type(tt) ~= "table" then return end
+  local mode = self:BackdropMode()
+  local want
+  if mode == "on" then want = true
+  elseif mode == "off" then want = false
+  else want = not hasVisibleBackdrop(tt) end
+
+  local strata = want and strataBelow(tt) or nil
+  if not strata then hideUnderlay(tt) return end
+
+  local under = tt.__nrUnderlay
+  if not under then
+    under = makeUnderlay(tt, strata)
+    if not under then return end
+    tt.__nrUnderlay = under
+  else
+    -- tooltip mógł od ostatniego razu zmienić warstwę
+    pcall(under.SetFrameStrata, under, strata)
+  end
+  if under.Show then pcall(under.Show, under) end
+end
+
+-- Po zmianie trybu (/nr tipbg) od razu przełącza podkłady pokazanych tooltipów.
+function Tooltip:RefreshBackdrops()
+  for _, tt in ipairs(self.frames or {}) do
+    if type(tt.IsShown) == "function" and tt:IsShown() then
+      pcall(self.EnsureBackdrop, self, tt)
+    end
+  end
+end
+
+local function fmtNum(v)
+  if type(v) ~= "number" then return "?" end
+  return format("%.2f", v)
+end
+
+-- Wypisuje, co addon widzi o tle tooltipów klienta (diagnostyka /nr tipbg).
+function Tooltip:PrintBackdropState()
+  NR:Printf(NR:T("msg_tipbg_mode"), self:BackdropMode())
+  for _, tt in ipairs(self.frames or {}) do
+    local name = (type(tt.GetName) == "function" and tt:GetName()) or "?"
+    local bdText, bgFile, color = NR:T("msg_tipbg_unknown"), "-", "?"
+    if type(tt.GetBackdrop) == "function" then
+      local ok, bd = pcall(tt.GetBackdrop, tt)
+      if ok then
+        if type(bd) == "table" and type(bd.bgFile) == "string" and bd.bgFile ~= "" then
+          bdText, bgFile = NR:T("msg_tipbg_yes"), bd.bgFile
+        else
+          bdText = NR:T("msg_tipbg_no")
+        end
+      end
+    end
+    if type(tt.GetBackdropColor) == "function" then
+      local ok, cr, cg, cb, ca = pcall(tt.GetBackdropColor, tt)
+      if ok then
+        color = fmtNum(cr) .. "," .. fmtNum(cg) .. "," .. fmtNum(cb) .. "," .. fmtNum(ca)
+      end
+    end
+    local strata = "?"
+    if type(tt.GetFrameStrata) == "function" then
+      local ok, s = pcall(tt.GetFrameStrata, tt)
+      if ok and type(s) == "string" then strata = s end
+    end
+    local under = tt.__nrUnderlay
+    local underOn = under ~= nil and type(under.IsShown) == "function" and under:IsShown()
+    NR:Printf(NR:T("msg_tipbg_state"), name, bdText, bgFile, color, strata,
+      NR:T(underOn and "msg_tipbg_under_on" or "msg_tipbg_under_off"))
+  end
+end
+
 function Tooltip:Init()
   if self.inited then return end
   self.inited = true
@@ -226,8 +398,17 @@ function Tooltip:Init()
   local frames = {}
   if GameTooltip then tinsert(frames, GameTooltip) end
   if ItemRefTooltip then tinsert(frames, ItemRefTooltip) end
+  self.frames = frames
 
   for _, tt in ipairs(frames) do
+    -- Tło: OnShow/OnHide łapią każde pokazanie i ukrycie tooltipa, także
+    -- wywołane z wnętrza klienta (np. przez SetHyperlink).
+    if type(tt.HookScript) == "function" then
+      pcall(tt.HookScript, tt, "OnShow", function(self)
+        pcall(Tooltip.EnsureBackdrop, Tooltip, self)
+      end)
+      pcall(tt.HookScript, tt, "OnHide", function(self) hideUnderlay(self) end)
+    end
     for name, resolver in pairs(RESOLVERS) do
       NR:HookMethod(tt, name, function(self, ...)
         local ok, itemID, spellID, enchantID = pcall(resolver, ...)
