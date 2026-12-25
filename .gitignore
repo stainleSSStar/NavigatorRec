@@ -1,0 +1,15 @@
+# lokalny cache generatora (pickle z TDB/DBC, ~52 MB)
+.cache/
+
+# zbudowane archiwum — trafia do GitHub Release, nie do repo
+dist/
+
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# katalog roboczy sesji (poza repo, na wszelki wypadek)
+.scratch/
