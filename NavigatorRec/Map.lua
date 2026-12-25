@@ -118,6 +118,11 @@ function Map:Update()
     p.spot = e.spot
     p.areaID = wid
     p.variant = variant
+    -- wyróżniony pin powiększamy rozmiarem, nie SetScale: skala ramki mnoży też
+    -- przesunięcie kotwicy, więc pin lądował 25% dalej od rogu mapy
+    local size = e.sel and PIN_SIZE * 1.25 or PIN_SIZE
+    p:SetWidth(size)
+    p:SetHeight(size)
     p:ClearAllPoints()
     p:SetPoint("CENTER", WorldMapButton, "TOPLEFT",
       e.spot.x / 100 * w, -e.spot.y / 100 * h)
@@ -129,10 +134,8 @@ function Map:Update()
     p:SetAlpha(e.spot.z and 0.6 or 1)
     if e.sel then
       p.hl:Show()
-      p:SetScale(1.25)
     else
       p.hl:Hide()
-      p:SetScale(1)
     end
     p:Show()
   end
@@ -367,8 +370,10 @@ function Map:ShowArea(wid, variant, sid)
     if area.a ~= 0 and SetMapByID then
       pcall(SetMapByID, wid)
     end
-    if variant and variant > 0 and SetDungeonMapLevel then
-      pcall(SetDungeonMapLevel, variant)
+    -- z mapą terenu poziom 1 to teren, a piętra zaczynają się od 2
+    local level = (variant or 0) + ((DungeonUsesTerrainMap and DungeonUsesTerrainMap()) and 1 or 0)
+    if level > 0 and SetDungeonMapLevel then
+      pcall(SetDungeonMapLevel, level)
     end
     Map:Update()
   end

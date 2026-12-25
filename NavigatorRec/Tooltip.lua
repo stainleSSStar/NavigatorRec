@@ -66,13 +66,28 @@ local function addCraftedLines(tt, sid)
   tt:AddLine(NR:T("tt_alt"), 0.5, 0.5, 0.5)
 end
 
-local function onTooltip(self, itemID, spellID, enchantID)
-  if not self or not self.AddLine then return end
+-- Klient sam dopisuje "Already known" do przedmiotu uczącego receptury, którą
+-- gracz zna — to potwierdzenie niezależne od okna rzemiosła.
+local function saysKnown(tt)
+  if not ITEM_SPELL_KNOWN or not (tt.GetName and tt.NumLines) then return false end
+  local name = tt:GetName()
+  if not name then return false end
+  for i = 2, tt:NumLines() do
+    local fs = _G[name .. "TextLeft" .. i]
+    if fs and fs:GetText() == ITEM_SPELL_KNOWN then return true end
+  end
+  return false
+end
+
+local function addLines(self, itemID, spellID, enchantID)
   local idx = NR.idx
   if not idx then return end
   if itemID then
     local sids = idx.itemRecipes[itemID]
     if sids then
+      if saysKnown(self) then
+        for i = 1, #sids do NR:MarkKnown(sids[i]) end
+      end
       for i = 1, math.min(#sids, 3) do addRecipeLines(self, sids[i]) end
       return
     end
@@ -92,6 +107,17 @@ local function onTooltip(self, itemID, spellID, enchantID)
       end
     end
   end
+end
+
+-- Klient ustala rozmiar tooltipa, zanim uruchomi się nasz hook, a samo AddLine
+-- ramki nie powiększa: dopisany tekst wisiał pod tooltipem, bez tła. Ponowne
+-- Show() na pokazanym tooltipie przelicza wysokość i szerokość — tak samo robi
+-- FrameXML po każdej serii AddLine. Ukrytego tooltipa nie pokazujemy.
+local function onTooltip(self, ...)
+  if not self or not self.AddLine or not self.NumLines then return end
+  local before = self:NumLines()
+  addLines(self, ...)
+  if self:NumLines() > before and self:IsShown() then self:Show() end
 end
 
 -- Dopisuje do własnego tooltipa addona informacje o recepturach związanych

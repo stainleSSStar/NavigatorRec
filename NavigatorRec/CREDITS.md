@@ -61,8 +61,15 @@ odkryć oraz współrzędnych. Powstał z poniższych źródeł.
   FrameXML 3.3.5a oraz katalogu funkcji wyekstrahowanego z silnika 3.3.5a.
 - Żaden kod FrameXML nie został skopiowany do addona.
 
+## 6. Strefy spawnów
+
+- Strefy NPC, mobów i obiektów wyznaczono z plików `maps/*.map` (ID obszarów terenu
+  3.3.5a, `wowgaming/client-data`) i tabel `creature` / `gameobject` AzerothCore.
+- Trenerzy sześciu receptur dodanych w 1.2.0: `trainer_spell` AzerothCore.
+
 ## Narzędzia (nie wchodzą do addona)
 
+- `tools/fix_zones.py` — poprawia strefy w `Data.lua` według terenu.
 - `tools/build_db.py` — generator bazy danych (Python 3).
 - Walidacja: `luaparse` (składnia Lua 5.1) i `fengari` (wykonanie kodu na mocku
   API WoW).

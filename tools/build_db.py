@@ -110,6 +110,13 @@ TDB_STR_COLS = {
 SPELL_EFFECT_CREATE_ITEM = 24
 SPELL_EFFECT_ENCHANT_ITEM = 53
 SPELL_EFFECT_CREATE_ITEM_2 = 157
+# Receptury z okna rzemiosła bez stałego wytworu (badania, rozbijanie kryształów,
+# gniazda na nadgarstki/rękawice) — filtr "musi mieć efekt" by je pominął.
+EXTRA_RECIPES = {55628, 55641, 60893, 61177, 61288, 69412}
+# Zaklęcia, które filtr przepuszcza, a które recepturami nie są
+# (10846 = ranga profesji First Aid ucząca się z książki).
+NOT_RECIPES = {10846}
+
 CRAFT_EFFECTS = (SPELL_EFFECT_CREATE_ITEM, SPELL_EFFECT_ENCHANT_ITEM, SPELL_EFFECT_CREATE_ITEM_2)
 
 # typy instancji (Map.dbc, pole InstanceType)
@@ -864,8 +871,10 @@ class Builder(object):
             # przedmiot uczący albo odkrycie. Samo „bycie zaklęciem w linii
             # umiejętności” nie wystarcza — inaczej do bazy trafia zaklęcie samej
             # profesji (np. 53428 = Runeforging, bez żadnego efektu).
+            if sid in NOT_RECIPES:
+                continue
             if not (crafted or sid in spell_enchant or sid in item_teach
-                    or sid in discovery):
+                    or sid in discovery or sid in EXTRA_RECIPES):
                 continue
             recipes[sid] = {"prof": skillline, "crafted": crafted,
                             "enchant": spell_enchant.get(sid, 0), "minrank": minrank,

@@ -7,9 +7,9 @@ mapie.
 
 ## Co potrafi
 
-- **3563 receptury w 12 profesjach**: Alchemia (253), Kowalstwo (512), Gotowanie
-  (174), Zaklinanie (298), Inżynieria (306), Pierwsza pomoc (18), Inskrypcja
-  (439), Jubilerstwo (558), Kuśnierstwo (539), Górnictwo (26), Krawiectwo (430),
+- **3568 receptur w 12 profesjach**: Alchemia (254), Kowalstwo (514), Gotowanie
+  (174), Zaklinanie (299), Inżynieria (306), Pierwsza pomoc (17), Inskrypcja
+  (441), Jubilerstwo (558), Kuśnierstwo (539), Górnictwo (26), Krawiectwo (430),
   Runiczne kucie (10) — z wymaganym poziomem i progami trudności
   (żółty / zielony / szary).
 - **Źródła każdej receptury**: sprzedawcy (cena, koszt rozszerzony, reputacja),
@@ -18,12 +18,11 @@ mapie.
 - **Piny na mapie świata** dla sprzedawców i trenerów. Tooltip pinu pokazuje
   nazwę NPC, listę jego receptur oraz odległość i kierunek od gracza; kliknięcie
   pinu otwiera w oknie addona listę receptur tego NPC.
-- **Wybór strefy dla pinu**: prostokąty stref w `WorldMapArea.dbc` nakładają
-  się, więc jeden spawn potrafi leżeć w kilku strefach. Addon zapisuje do
-  czterech najlepszych kandydatów (2255 punktów dla 745 NPC): 756 głównych,
-  821 oznaczonych jako „strefa przybliżona” i 8 jako „współrzędne przybliżone”,
-  a 671 leży na mapach kontynentów. Pin strefy przybliżonej jest
-  półprzezroczysty, a jego tooltip ostrzega, żeby nie sugerować pewności.
+- **Pin tylko tam, gdzie NPC naprawdę stoi**: strefa każdego spawnu pochodzi
+  z danych terenu klienta 3.3.5a (`tools/fix_zones.py`), a nie z nakładających się
+  prostokątów map. Do wersji 1.1.3 prostokąty dawały 27 NPC złą strefę główną,
+  487 NPC dodatkowe piny w sąsiednich strefach, a 461 mobom z łupem strefy,
+  w których nie występują.
 - **Piętra instancji**: na mapie piętra widać wyłącznie piny NPC stojących na
   tym piętrze — punkt z innego poziomu się nie pojawia. Punkt zapisany dla
   widoku całej instancji (bez przypisanego piętra) jest oznaczony jako „strefa
@@ -46,6 +45,9 @@ mapie.
   pustą ramkę. Tooltip przedmiotu czyta prawdziwą treść z klienta (nazwa
   z kolorem jakości, poziom, statystyki), a gdy klient przedmiotu nie zna —
   pokazuje nazwę z bazy i poziom przedmiotu.
+- **Rozmiar tooltipów gry**: po dopisaniu swoich linii addon ponownie wywołuje
+  `Show()`, więc ramka i jej tło obejmują cały tekst. Do wersji 1.1.3 tego
+  brakowało i linie addona wisiały pod tooltipem, bez tła.
 - **Tło tooltipów gry**: gdy `GameTooltip` klienta nie ma widocznego tła (brak
   `Backdrop` w szablonie albo kolor tła z `alpha 0`), addon dodaje pod nim własną
   ramkę z jednolitym kolorem. Leży w warstwie niższej niż tooltip i jest
@@ -76,14 +78,16 @@ mapie.
 - **Znane receptury z kilku niezależnych źródeł**:
   - książka zaklęć — zakładki i linki (`GetNumSpellTabs` / `GetSpellTabInfo` /
     `GetSpellLink`, indeksy `offset+1 … offset+numSpells` dokładnie jak
-    w `SpellBookFrame.lua` 3.3.5a), a gdy klient nie zwraca linków dla części
-    zaklęć, receptura jest rozpoznawana po nazwie zaklęcia;
+    w `SpellBookFrame.lua` 3.3.5a). Nazw zaklęć nie porównujemy z nazwami
+    receptur: „Corruption" czarnoksiężnika to nie kowalski topór;
   - `IsSpellKnown` — pytane raz podczas skanu o każdą recepturę z bazy, a nie
     przy każdym filtrowaniu listy;
   - **okno rzemiosła** (`GetTradeSkillRecipeLink`, `GetTradeSkillItemLink`,
     nazwa wiersza) — w stockowym kliencie 3.3.5a pokazuje wyłącznie receptury,
     które gracz ma, więc działa nawet wtedy, gdy książka zaklęć i `IsSpellKnown`
-    zawodzą. Wystarczy otworzyć okno swojej profesji; okno cudzej profesji
+    zawodzą. Wystarczy raz otworzyć okno każdej swojej profesji. Przy otwarciu
+    addon na chwilę rozwija zwinięte grupy i zdejmuje filtry (klient podaje
+    tylko widoczne wiersze), a po skanie przywraca Twoje ustawienia; okno cudzej profesji
     (link) jest pomijane, a wiersze nagłówków i filtry okna są uwzględniane
     w diagnostyce. Wiersze, które klient sam oznacza jako nieznane receptury
     (`unlearned`, `unknown`, `not known`), nigdy nie trafiają do znanych — to
@@ -92,11 +96,13 @@ mapie.
     profesji (`GetTradeSkillLine` zwraca `UNKNOWN`, np. w trakcie ładowania),
     jest pomijane w całości, a dopasowanie po nazwie wiersza działa tylko
     wtedy, gdy nazwa profesji jest znana bazie;
+  - komunikat o nauce receptury — działa też przy zamkniętym oknie rzemiosła;
+  - napis „Already known" na przedmiocie uczącym — wystarczy na niego najechać;
   - potwierdzonych receptur **nie kasuje** późniejszy pusty skan (pojedynczej
     receptury w 3.3.5a nie da się oduczyć), a trafienia zapisują się
     w `NavigatorRecDB.known` **osobno dla każdej postaci** — po jednym udanym
     wykryciu znasz je w kolejnych sesjach. `/nr known clear` czyści zapis.
-    Porzucenie profesji usuwa jej receptury, a zapisu to nie cofa automatycznie.
+    Po porzuceniu profesji jej receptury znikają także z zapisu.
   - Skan powtarza się po `SPELLS_CHANGED`, `LEARNED_SPELL_IN_TAB`,
     `SKILL_LINES_CHANGED`, `TRADE_SKILL_SHOW`, `TRADE_SKILL_UPDATE`,
     `TRADE_SKILL_FILTER_UPDATE`, po pierwszym otwarciu książki zaklęć oraz przy
@@ -115,7 +121,7 @@ mapie.
 
 ## Instalacja
 
-1. Rozpakuj `NavigatorRec-1.1.3.zip` do katalogu `Interface/AddOns/` klienta —
+1. Rozpakuj `NavigatorRec-1.2.0.zip` do katalogu `Interface/AddOns/` klienta —
    ma powstać `Interface/AddOns/NavigatorRec/` z plikiem `NavigatorRec.toc`.
 2. Uruchom grę i wpisz `/nr`.
 3. Jeśli licznik znanych receptur pokazuje `0`, otwórz okno swojej profesji
@@ -162,6 +168,12 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
 (EonsDBC). Szczegóły, adresy pobrania i licencje: `CREDITS.md`.
 
 ## Jak to było sprawdzane
+
+Wersja 1.2.0: `python tests/run.py` (Lua 5.1, `pip install lupa`) — 51 kontroli,
+0 błędów; te same testy na 1.1.3 wykazują 24 błędy. Atrapa API nie zastępuje
+gry: wersja 1.2.0 nie była uruchamiana w prawdziwym kliencie.
+
+Poniższe wyniki dotyczą wersji 1.1.3 i nie były powtarzane:
 
 - Składnia Lua wszystkich plików (w tym `Data.lua`, 967,8 KB) — bez błędów.
 - Zgodność z Lua 5.1 (klient 3.3.5a): skan konstrukcji niedostępnych w 5.1
@@ -248,17 +260,10 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
   i **nie zapisuje** `Data.lua`.
 - Przebudowa bazy jest deterministyczna: ponowny build daje plik identyczny
   co do bajtu.
-- Porównanie z ARL (wyrocznia, 670 NPC z pinami): strefa ARL występuje wśród
-  naszych pinów w **668/670 (99,7%)** przypadków, główna strefa jest zgodna
-  w **648/670 (96,7%)**, a główny punkt mieści się w tolerancji 3,0 jednostek
-  (|Δx| ≤ 3,0 i |Δy| ≤ 3,0) w **640/670 (95,5%)**.
-
-**Addon nie był uruchamiany w prawdziwym kliencie gry.** Mock API jest
-przybliżeniem; jeśli w grze coś zachowuje się inaczej, niż opisuje to ten plik,
-to jest to do zgłoszenia.
-
-## Ograniczenia
-
+- Strefy i punkty (1.2.0): dla 728 NPC ze spawnem w świecie gry strefa zgadza się
+  z terenem w 728 przypadkach, a punkt ze spawnem AzerothCore (do 1,5% mapy)
+  w 724. Pozostałe 4 (Zixil, który wędruje, i trzy kucharki święta Pielgrzyma) są
+  w dobrej strefie. Porównanie z ARL z wersji 1.1.3 nie było powtarzane.
 - 14 NPC nie ma pinu:
   - 10 bez danych pozycji w bazie: 2880, 12245, 12246, 18821, 18822, 21474,
     21485, 26081, 26947, 34040;
@@ -271,13 +276,6 @@ to jest to do zgłoszenia.
 - 4 NPC mają 8 punktów oznaczonych jako „współrzędne przybliżone”
   (Shen'dralar Provisioner, Koren, Ythyar, Okuno) — przypisanie piętra przy
   nakładających się prostokątach jest heurystyczne.
-- 22 z 670 porównanych z ARL NPC ma główną strefę inną niż w ARL (np. czterech
-  sprzedawców z Eversong Woods jest u nas przypisanych do Silvermoon City,
-  a część NPC z pogranicza Alterac / Hillsbrad i Tirisfal / Western Plaguelands
-  do sąsiedniej strefy). Strefa ARL nadal jest wśród naszych pinów w 668/670
-  przypadkach — różnica dotyczy tylko tego, który pin jest główny. Dwa
-  przypadki to różnica wersji danych: Waldor (ARL: Wailing Caverns, nasz TDB
-  ma tylko spawn w The Barrens) i Namdo Bizzfizzle (ARL: Gnomeregan).
 - Współrzędne gracza pochodzą z `GetPlayerMapPosition` (w 3.3.5a nie ma
   `UnitPosition`) — gdy gracz nie jest na wyświetlanej mapie, panel pokazuje
   „Ty: poza tą mapą”.
@@ -319,6 +317,14 @@ python3 tools/build_db.py \
   --dbc <katalog z plikami *_dbc.sql> \
   --dbc-bin <katalog z WorldMapArea.dbc i DungeonMap.dbc> \
   --out NavigatorRec/Data.lua --cache .cache
+```
+
+Potem strefy z danych terenu (`--check` tylko raportuje):
+
+```bash
+python3 tools/fix_zones.py \
+  --sql <katalog z creature.sql i gameobject.sql AzerothCore> \
+  --areas <AreaTable 3.3.5 jako CSV> --maps <katalog na kafle terenu>
 ```
 
 Opcjonalny `--arl <katalog ARL>` włącza wyłącznie walidację (porównanie stref,
