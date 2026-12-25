@@ -1199,6 +1199,9 @@ function GUI:Show()
   if not self.frame then return end
   self:RestorePos()
   self.frame:Show()
+  -- Otwarcie okna to dobry moment na ponowke, jesli skany nic nie znalazly:
+  -- ksiazka albo okno rzemiosla mogly byc gotowe dopiero teraz.
+  if NR.RescanIfEmpty then NR:RescanIfEmpty() end
   self:UpdateLabels()
   self:RefreshList()
   if self.selected then self:RefreshDetails() end

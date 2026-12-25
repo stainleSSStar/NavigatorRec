@@ -4,7 +4,7 @@ local addonName, ns = ...
 
 local NR = ns
 NR.name = addonName
-NR.version = "1.1.0"
+NR.version = "1.1.1"
 
 local D = NavigatorRec_Data
 NR.Data = D
@@ -972,24 +972,36 @@ end
 -- ID zaklęcia czytamy z GetSpellLink(index, BOOKTYPE_SPELL), które zwraca dwa
 -- linki; drugi (tradeSkillLink) bywa linkiem "enchant:" z ID zaklęcia receptury.
 --
--- Gdy klient nie zwraca linków, zapisujemy nazwy zaklęć i porównujemy je
--- z nazwami receptur — to ostatnia deska ratunku, włączana tylko wtedy, gdy
--- nie udało się odczytać ani jednego ID.
+-- Nazwy zaklęć zapisujemy zawsze i porównujemy je z nazwami receptur: część
+-- klientów zwraca linki tylko dla części zaklęć, więc receptura bez linku
+-- nadal daje się rozpoznać. Dopasowania po nazwach NIE są trwałe — liczą się
+-- tylko w obrębie jednego skanu.
 --
 -- Niezależnie od książki pytamy IsSpellKnown o każdą recepturę z bazy — raz,
 -- podczas skanu. Dzięki temu filtrowanie listy (przy pełnej bazie to kilka
 -- tysięcy pozycji na jedno odświeżenie) nie wykonuje zapytań do klienta.
+-- Uwaga: w części klientów IsSpellKnown to ścisły obchód tablic książki
+-- zaklęć i dla receptur zwraca false — dlatego źródeł jest kilka (książka,
+-- nazwy, okno rzemiosła w NR:ScanTradeSkill).
+--
+-- Potwierdzonych receptur nie kasujemy: pojedynczej receptury w 3.3.5a nie da
+-- się oduczyć, a skan książki bywa pusty (zakładki gotowe dopiero po pierwszym
+-- otwarciu), więc późniejszy pusty skan nie może cofnąć wcześniejszych trafień.
 function NR:ScanSpellbook()
-  local known, recipes, names, tabNames = {}, {}, {}, {}
-  local info = { tabs = 0, scanned = 0, linked = 0, api = 0 }
+  local known, names, tabNames = {}, {}, {}
+  local info = { tabs = 0, scanned = 0, linked = 0, api = 0, book = 0 }
   local bookType = BOOKTYPE_SPELL or "spell"
   local seen = {}
+  local recipes = self.knownRecipes or {}
+  self.knownRecipes = recipes
+  local bookSet = {}
 
   local function addKnown(id, fromEnchant)
     if not id then return end
     known[id] = true
     if D.R[id] then
       recipes[id] = true
+      bookSet[id] = true
     elseif fromEnchant then
       -- link "enchant:" niesie ID ZAKLĘCIA receptury; dopiero gdy to nie receptura,
       -- numer bywa ID ulepszenia i sięgamy po indeks ulepszeń (jak w tooltipie)
@@ -998,6 +1010,7 @@ function NR:ScanSpellbook()
         for _, sid in ipairs(list) do
           known[sid] = true
           recipes[sid] = true
+          bookSet[sid] = true
         end
       end
     end
@@ -1015,7 +1028,7 @@ function NR:ScanSpellbook()
   end
 
   if not (GetNumSpellTabs and GetSpellTabInfo) then
-    self.knownSpells, self.knownRecipes = known, recipes
+    self.knownSpells = known
     self.spellbookNames, self.spellTabNames = names, tabNames
     self.scanInfo = info
     self.useNameFallback = false
@@ -1067,15 +1080,21 @@ function NR:ScanSpellbook()
     end
   end
 
-  self.knownSpells, self.knownRecipes = known, recipes
+  for _ in pairs(bookSet) do info.book = info.book + 1 end
+
+  self.knownSpells = known
   self.spellbookNames, self.spellTabNames = names, tabNames
   self.scanInfo = info
-  self.useNameFallback = (info.scanned > 0 and info.linked == 0)
+  -- Nazwy z książki są DODATKOWYM źródłem, nie zamiennikiem ID: część klientów
+  -- zwraca linki tylko dla części zaklęć, więc recepturę bez linku da się
+  -- rozpoznać po nazwie. Dopasowania po nazwach nie są trwałe — liczą się
+  -- tylko w obrębie jednego skanu.
+  self.useNameFallback = (info.scanned > 0)
   return info
 end
 
--- Czy gracz zna recepturę. Odpowiedź pochodzi ze skanu (książka zaklęć
--- i IsSpellKnown), więc filtrowanie listy nie odpytuje klienta.
+-- Czy gracz zna recepturę. Odpowiedź pochodzi ze skanu (książka zaklęć,
+-- IsSpellKnown, okno rzemiosła), więc filtrowanie listy nie odpytuje klienta.
 function NR:IsKnown(sid)
   local kr = self.knownRecipes
   if kr and kr[sid] then return true end
@@ -1084,6 +1103,227 @@ function NR:IsKnown(sid)
     if n ~= "" and self.spellbookNames[n] then return true end
   end
   return false
+end
+
+-- Indeks: znormalizowana nazwa receptury -> { sid, ... }. Nazwy pochodzą
+-- z klienta (GetSpellInfo), a gdy klient ich nie zna — z bazy. Budowany raz,
+-- leniwie, dopiero gdy zajdzie potrzeba dopasowania po nazwie.
+function NR:RecipeNameIndex()
+  local ix = self.recipeNameIndex
+  if ix then return ix end
+  ix = {}
+  for sid in pairs(D.R) do
+    local n = self:GetNormalizedRecipeName(sid)
+    if n ~= "" then
+      local l = ix[n]
+      if not l then l = {}; ix[n] = l end
+      tinsert(l, sid)
+    end
+  end
+  self.recipeNameIndex = ix
+  return ix
+end
+
+-- Wiersz okna rzemiosła, który klient sam oznacza jako nieznaną recepturę.
+-- Stockowy klient 3.3.5a takich wierszy nie pokazuje (okno listuje wyłącznie
+-- receptury gracza), ale zmodyfikowany klient albo serwer może je dodać do
+-- listy. Taki wiersz nie jest dowodem, że gracz zna recepturę, więc go nie
+-- oznaczamy — trafia tylko do diagnostyki.
+local function isUnlearnedTradeRow(skillType)
+  if type(skillType) ~= "string" then return false end
+  local t = lower(skillType)
+  return match(t, "unlearn") ~= nil
+    or match(t, "unknown") ~= nil
+    or match(t, "not[_ ]?known") ~= nil
+    or match(t, "not learned") ~= nil
+end
+
+-- Skan otwartego okna rzemiosła (Blizzard_TradeSkillUI, 3.3.5a).
+--
+-- Okno pokazuje wyłącznie receptury, które gracz ma, więc jest to źródło
+-- niezależne od książki zaklęć i od IsSpellKnown. Wiersze czytamy po kolei:
+--   1. GetTradeSkillRecipeLink(i) — link "enchant:"/"spell:" z ID zaklęcia,
+--   2. GetTradeSkillItemLink(i)   — link wytwarzanego przedmiotu; przy kilku
+--      recepturach robiących ten sam przedmiot rozstrzyga nazwa wiersza,
+--   3. nazwa wiersza              — ostatnia deska ratunku.
+-- Wiersze-nagłówki (skillType == "header") pomijamy, a okno cudzej profesji
+-- (IsTradeSkillLinked) w całości — to nie są receptury gracza. Pomijamy też
+-- wiersze oznaczone przez klienta jako nieznane receptury (isUnlearnedTradeRow)
+-- oraz całe okno, które nie podaje nazwy profesji (GetTradeSkillLine zwraca
+-- wtedy "UNKNOWN", a wiersze bywają nieaktualne).
+function NR:ScanTradeSkill()
+  local info = {
+    open = false, linked = false, unready = false,
+    rows = 0, headers = 0, collapsed = 0,
+    unlearned = 0, byLink = 0, byItem = 0, byName = 0,
+    skill = nil, rank = nil, maxRank = nil, filters = nil,
+  }
+  self.tradeInfo = info
+  if not (GetNumTradeSkills and GetTradeSkillInfo) then return info end
+
+  if IsTradeSkillLinked then
+    local ok, linked = pcall(IsTradeSkillLinked)
+    if ok and linked then
+      info.linked = true
+      return info
+    end
+  end
+
+  local okN, n = pcall(GetNumTradeSkills)
+  n = tonumber(n) or 0
+  if n <= 0 then return info end
+  if n > 2048 then n = 2048 end
+  info.open = true
+
+  -- GetTradeSkillLine() zwraca "UNKNOWN", gdy okno rzemiosła nie jest otwarte
+  -- albo jeszcze nie jest gotowe (np. w trakcie ładowania). Wiersze bywają
+  -- wtedy nieaktualne, więc nie oznaczamy nic i nic nie zapisujemy.
+  local okL, name, rank, maxRank
+  if GetTradeSkillLine then
+    okL, name, rank, maxRank = pcall(GetTradeSkillLine)
+  end
+  if not okL or type(name) ~= "string" or name == "" or lower(name) == "unknown" then
+    info.unready = true
+    return info
+  end
+  info.skill, info.rank, info.maxRank = name, tonumber(rank), tonumber(maxRank)
+  local profIdx = self:FindProfession(name)
+
+  local recipes = self.knownRecipes or {}
+  self.knownRecipes = recipes
+  local idx = self.idx
+
+  -- Kandydaci z indeksu: jeden -> bierzemy; kilku -> rozstrzyga nazwa wiersza,
+  -- a gdy nazwa nie wyłania jednego, nie zgadujemy (zwracamy 0).
+  local function markCandidates(list, rowName)
+    if type(list) ~= "table" or #list == 0 then return 0 end
+    if #list == 1 then
+      recipes[list[1]] = true
+      return 1
+    end
+    if type(rowName) == "string" and rowName ~= "" then
+      local want = self:Normalize(rowName)
+      local picked
+      for _, sid in ipairs(list) do
+        if self:GetNormalizedRecipeName(sid) == want then
+          if picked then return 0 end
+          picked = sid
+        end
+      end
+      if picked then
+        recipes[picked] = true
+        return 1
+      end
+    end
+    return 0
+  end
+
+  local function markID(id, rowName)
+    if not id then return 0 end
+    if D.R[id] then
+      recipes[id] = true
+      return 1
+    end
+    return markCandidates(idx and idx.enchantRecipes[id], rowName)
+  end
+
+  local function markCrafted(itemID, rowName)
+    if not itemID then return 0 end
+    return markCandidates(idx and idx.craftRecipes[itemID], rowName)
+  end
+
+  -- Dopasowanie po nazwie wiersza ma sens tylko wtedy, gdy wiemy, którą
+  -- profesję pokazuje okno — inaczej nazwa mogłaby trafić w recepturę innej
+  -- profesji.
+  local function markByName(rowName)
+    if not profIdx then return 0 end
+    if type(rowName) ~= "string" or rowName == "" then return 0 end
+    local list = self:RecipeNameIndex()[self:Normalize(rowName)]
+    if not list then return 0 end
+    local got = 0
+    for _, sid in ipairs(list) do
+      local r = D.R[sid]
+      if r and r.p == profIdx then
+        recipes[sid] = true
+        got = got + 1
+      end
+    end
+    return got
+  end
+
+  for i = 1, n do
+    local ok, name, skillType, _, isExpanded = pcall(GetTradeSkillInfo, i)
+    if ok and name then
+      if skillType == "header" then
+        info.headers = info.headers + 1
+        if not isExpanded then info.collapsed = info.collapsed + 1 end
+      elseif isUnlearnedTradeRow(skillType) then
+        info.unlearned = info.unlearned + 1
+      else
+        info.rows = info.rows + 1
+        local got = 0
+        if GetTradeSkillRecipeLink then
+          local okR, link = pcall(GetTradeSkillRecipeLink, i)
+          if okR and type(link) == "string" then
+            got = markID(linkNumber(link, "enchant") or linkNumber(link, "spell"), name)
+            if got == 0 then got = markCrafted(linkNumber(link, "item"), name) end
+            if got > 0 then info.byLink = info.byLink + 1 end
+          end
+        end
+        if got == 0 and GetTradeSkillItemLink then
+          local okI, ilink = pcall(GetTradeSkillItemLink, i)
+          if okI and type(ilink) == "string" then
+            got = markCrafted(linkNumber(ilink, "item"), name)
+            if got > 0 then info.byItem = info.byItem + 1 end
+          end
+        end
+        if got == 0 then
+          got = markByName(name)
+          if got > 0 then info.byName = info.byName + 1 end
+        end
+      end
+    end
+  end
+
+  -- Filtry okna zawężają listę, więc i nasz skan — czytamy je do diagnostyki.
+  local f = {}
+  if GetTradeSkillItemNameFilter then
+    local ok, v = pcall(GetTradeSkillItemNameFilter)
+    if ok and type(v) == "string" and v ~= "" then tinsert(f, "nazwa=" .. v) end
+  end
+  if GetTradeSkillItemLevelFilter then
+    local ok, v = pcall(GetTradeSkillItemLevelFilter)
+    if ok and (tonumber(v) or 0) > 0 then tinsert(f, "poziom=" .. tostring(v)) end
+  end
+  if GetTradeSkillSubClassFilter then
+    local ok, a, b, c = pcall(GetTradeSkillSubClassFilter)
+    if ok and ((tonumber(a) or 0) > 0 or (tonumber(b) or 0) > 0 or (tonumber(c) or 0) > 0) then
+      tinsert(f, "podklasa")
+    end
+  end
+  if GetTradeSkillInvSlotFilter then
+    local ok, a, b, c = pcall(GetTradeSkillInvSlotFilter)
+    if ok and ((tonumber(a) or 0) > 0 or (tonumber(b) or 0) > 0 or (tonumber(c) or 0) > 0) then
+      tinsert(f, "gniazdo")
+    end
+  end
+  if #f > 0 then info.filters = concat(f, ", ") end
+
+  -- Własne okno rzemiosła jest też dowodem, że gracz ma tę profesję.
+  if profIdx then
+    self.myProfs = self.myProfs or {}
+    self.myProfs[profIdx] = true
+    if info.rank and info.rank > 0 then
+      self.skills = self.skills or {}
+      self.skills[profIdx] = info.rank
+    end
+    if info.maxRank then
+      self.skillMax = self.skillMax or {}
+      self.skillMax[profIdx] = info.maxRank
+    end
+  end
+
+  return info
 end
 
 -- Wykrywa profesje gracza. Źródła są cztery, bo każde bywa niepełne:
@@ -1169,6 +1409,106 @@ end
 function NR:ScanAll()
   self:ScanSpellbook()
   self:ScanSkills()
+  self:ScanTradeSkill()
+  self:SaveKnown()
+end
+
+-- Ponowka, gdy skany nic nie znalazły: książka zaklęć albo okno rzemiosła
+-- mogły być gotowe dopiero po pierwszym otwarciu przez gracza.
+function NR:RescanIfEmpty()
+  local kr = self.knownRecipes
+  if kr and next(kr) then return false end
+  self:ScanAll()
+  return true
+end
+
+-- ---------------------------------------------------------------------------
+-- trwałość znanych receptur (SavedVariables, osobno dla każdej postaci)
+-- ---------------------------------------------------------------------------
+-- Pojedynczej receptury w 3.3.5a nie da się oduczyć, więc potwierdzone trafienia
+-- zapisujemy w NavigatorRecDB.known[<postać>-<serwer>]. Zapis jest osobny dla
+-- każdej postaci, bo SavedVariables addona są wspólne dla całego konta.
+-- Do zapisu trafiają wyłącznie receptury potwierdzone po ID (IsSpellKnown,
+-- linki książki, okno rzemiosła) — dopasowania po nazwach z książki są
+-- tymczasowe i nigdy ich nie zapisujemy.
+-- Uwaga: porzucenie profesji usuwa jej receptury, a zapis tego nie cofa
+-- automatycznie — w takim przypadku /nr known clear czyści zapis tej postaci.
+
+function NR:CharKey()
+  if not UnitName then return nil end
+  local ok, name = pcall(UnitName, "player")
+  if not ok or type(name) ~= "string" or name == "" then return nil end
+  local realm = ""
+  if GetRealmName then
+    local okR, r = pcall(GetRealmName)
+    if okR and type(r) == "string" then realm = r end
+  end
+  return name .. "-" .. realm
+end
+
+function NR:LoadKnown()
+  local key = self:CharKey()
+  if not key then return false end
+  if self.knownKey == key then return false end
+  self.knownKey = key
+  local db = self.db
+  if not db or type(db.known) ~= "table" then return false end
+  local store = db.known[key]
+  if type(store) ~= "table" or type(store.r) ~= "table" then return false end
+  local recipes = self.knownRecipes or {}
+  self.knownRecipes = recipes
+  local n = 0
+  for sid in pairs(store.r) do
+    if D.R[sid] then
+      recipes[sid] = true
+      n = n + 1
+    end
+  end
+  return n > 0
+end
+
+function NR:SaveKnown()
+  local key = self.knownKey or self:CharKey()
+  if not key or not self.db then return false end
+  self.knownKey = key
+  local db = self.db
+  if type(db.known) ~= "table" then db.known = {} end
+  local recipes = self.knownRecipes
+  if type(recipes) ~= "table" then return false end
+  local store = db.known[key]
+  if type(store) ~= "table" then store = {} end
+  if type(store.r) ~= "table" then store.r = {} end
+  store.v = D.meta and D.meta.version or nil
+  local r = store.r
+  local added = 0
+  for sid in pairs(recipes) do
+    if not r[sid] then
+      r[sid] = true
+      added = added + 1
+    end
+  end
+  db.known[key] = store
+  return added > 0
+end
+
+function NR:ClearKnown()
+  self.knownRecipes = {}
+  local key = self:CharKey()
+  if self.db and type(self.db.known) == "table" and key then
+    self.db.known[key] = nil
+  end
+  self.knownKey = key
+end
+
+function NR:KnownCounts()
+  local n, stored = 0, 0
+  for _ in pairs(self.knownRecipes or {}) do n = n + 1 end
+  local key = self.knownKey or self:CharKey()
+  local store = key and self.db and type(self.db.known) == "table" and self.db.known[key]
+  if type(store) == "table" and type(store.r) == "table" then
+    for _ in pairs(store.r) do stored = stored + 1 end
+  end
+  return n, stored
 end
 
 function NR:RefreshAfterScan()
@@ -1198,10 +1538,38 @@ function NR:ScheduleScan(delay)
 end
 
 function NR:PrintScan()
-  local info = self.scanInfo or { tabs = 0, scanned = 0, linked = 0, api = 0 }
-  self:Printf(self:T("msg_scan_book"), info.tabs or 0, info.scanned or 0, info.linked or 0)
-  self:Printf(self:T("msg_scan_api"), info.api or 0)
+  local info = self.scanInfo or { tabs = 0, scanned = 0, linked = 0, api = 0, book = 0 }
+  self:Printf(self:T("msg_scan_book"), info.tabs or 0, info.scanned or 0,
+    info.linked or 0, info.book or 0)
+
+  local nR = 0
+  for _ in pairs(D.R) do nR = nR + 1 end
+  self:Printf(self:T("msg_scan_api"),
+    IsSpellKnown and self:T("msg_scan_yes") or self:T("msg_scan_missing"),
+    info.api or 0, nR)
+
+  local ti = self.tradeInfo or {}
+  if ti.linked then
+    self:Print(self:T("msg_scan_trade_linked"))
+  elseif ti.unready then
+    self:Print(self:T("msg_scan_trade_unready"))
+  elseif not ti.open then
+    self:Print(self:T("msg_scan_trade_closed"))
+  else
+    self:Printf(self:T("msg_scan_trade"), tostring(ti.skill or "?"), ti.rows or 0,
+      ti.byLink or 0, ti.byItem or 0, ti.byName or 0)
+    if (ti.collapsed or 0) > 0 or ti.filters then
+      self:Printf(self:T("msg_scan_trade_narrow"), tostring(ti.filters or "-"),
+        ti.collapsed or 0)
+    end
+    if (ti.unlearned or 0) > 0 then
+      self:Printf(self:T("msg_scan_trade_unlearned"), ti.unlearned)
+    end
+  end
+
   local nKnown, nAll = 0, 0
+  local perProf = {}
+  local profs = self:MyProfs()
   if self.idx then
     for _, list in pairs(self.idx.profRecipes) do
       for _, sid in ipairs(list) do
@@ -1209,10 +1577,78 @@ function NR:PrintScan()
         if self:IsKnown(sid) then nKnown = nKnown + 1 end
       end
     end
+    for _, pi in ipairs(profs) do
+      local l = self.idx.profRecipes[pi]
+      if l then
+        local k = 0
+        for _, sid in ipairs(l) do
+          if self:IsKnown(sid) then k = k + 1 end
+        end
+        tinsert(perProf, self:GetProfessionName(pi) .. " " .. k .. "/" .. #l)
+      end
+    end
   end
   self:Printf(self:T("msg_scan_known"), nKnown, nAll)
+  if #perProf > 0 then
+    self:Print(self:T("msg_scan_per_prof") .. " " .. concat(perProf, ", "))
+  end
+
+  -- Próbka: czy klient w ogóle zna ID naszych receptur i co o nich mówi.
+  -- Najpierw pierwsza receptura uznana za znaną, potem początek listy.
+  local sample, inSample = {}, {}
+  local function addSample(sid)
+    if sid and not inSample[sid] and #sample < 3 then
+      inSample[sid] = true
+      tinsert(sample, sid)
+    end
+  end
+  local lists = {}
+  for _, pi in ipairs(profs) do
+    local l = self.idx and self.idx.profRecipes[pi]
+    if l then tinsert(lists, l) end
+  end
+  for _, l in ipairs(lists) do
+    local found
+    for _, sid in ipairs(l) do
+      if self:IsKnown(sid) then found = sid break end
+    end
+    if found then
+      addSample(found)
+      break
+    end
+  end
+  for _, l in ipairs(lists) do
+    for i = 1, #l do
+      if #sample >= 3 then break end
+      addSample(l[i])
+    end
+    if #sample >= 3 then break end
+  end
+  for _, sid in ipairs(sample) do
+    local clientName = GetSpellInfo and GetSpellInfo(sid)
+    local known = false
+    if IsSpellKnown then
+      local ok, k = pcall(IsSpellKnown, sid)
+      known = (ok and k) and true or false
+    end
+    local slot
+    if FindSpellBookSlotByID then
+      local ok, s = pcall(FindSpellBookSlotByID, sid)
+      if ok then slot = s end
+    end
+    self:Printf(self:T("msg_scan_sample"), sid,
+      tostring(clientName or self:GetRecipeName(sid)),
+      clientName and self:T("msg_scan_src_client") or self:T("msg_scan_src_db"),
+      known and self:T("msg_scan_yes") or self:T("msg_scan_no"),
+      tostring(slot or "-"))
+  end
+
+  if nKnown == 0 and #profs > 0 then
+    self:Print(self:T("msg_scan_hint"))
+  end
+
   local names = {}
-  for _, pi in ipairs(self:MyProfs()) do
+  for _, pi in ipairs(profs) do
     local rank = self.skills and self.skills[pi]
     tinsert(names, self:GetProfessionName(pi) .. (rank and (" " .. tostring(rank)) or ""))
   end
@@ -1347,6 +1783,7 @@ function NR:OnEvent(event, arg1)
   if event == "ADDON_LOADED" then
     if arg1 == addonName then self:Init() end
   elseif event == "PLAYER_ENTERING_WORLD" then
+    self:LoadKnown()
     self:RequestSpellbook()
     self:TrackZone()
     self:RefreshAfterScan()
@@ -1359,6 +1796,9 @@ function NR:OnEvent(event, arg1)
   elseif event == "SKILL_LINES_CHANGED" then
     self:ScheduleScan(0.2)
   elseif event == "LEARNED_SPELL_IN_TAB" or event == "SPELLS_CHANGED" then
+    self:ScheduleScan(0.2)
+  elseif event == "TRADE_SKILL_SHOW" or event == "TRADE_SKILL_UPDATE"
+    or event == "TRADE_SKILL_FILTER_UPDATE" then
     self:ScheduleScan(0.2)
   elseif event == "WORLD_MAP_UPDATE" then
     if self.Map then self.Map:Update() end
@@ -1386,6 +1826,7 @@ function NR:Init()
   self.db = db
 
   self:BuildIndexes()
+  self:LoadKnown()
   self:ScanAll()
   self:SetLanguage(db.lang or "pl")
 
@@ -1394,6 +1835,13 @@ function NR:Init()
   self:InitModule(self.Map, "Map")
   self:InitModule(self.GUI, "GUI")
   self:InitModule(self.Minimap, "Minimap")
+  -- Książka zaklęć bywa gotowa dopiero po pierwszym otwarciu — łapiemy ten moment,
+  -- żeby skan nie zostawał pusty do końca sesji.
+  if SpellBookFrame and SpellBookFrame.HookScript then
+    pcall(SpellBookFrame.HookScript, SpellBookFrame, "OnShow", function()
+      NR:ScheduleScan(0.2)
+    end)
+  end
   self:TrackZone()
   self:Print(self:T("msg_loaded"))
 end
@@ -1415,6 +1863,7 @@ function NR:PrintHelp()
   self:Print(self:T("help_search"))
   self:Print(self:T("help_mode"))
   self:Print(self:T("help_scan"))
+  self:Print(self:T("help_known"))
   self:Print(self:T("help_map"))
   self:Print(self:T("help_coords"))
   self:Print(self:T("help_lang"))
@@ -1471,6 +1920,15 @@ function NR:SlashCommand(msg)
     self:RequestSpellbook()
     self:RefreshAfterScan()
     self:PrintScan()
+  elseif cmd == "known" or cmd == "znane" then
+    local arg = lower(rest or "")
+    if arg == "clear" or arg == "wyczysc" then
+      self:ClearKnown()
+      self:Print(self:T("msg_known_cleared"))
+    else
+      local n, stored = self:KnownCounts()
+      self:Printf(self:T("msg_known_count"), n, stored)
+    end
   elseif cmd == "map" then
     local mode = lower(rest or "all")
     if mode ~= "all" and mode ~= "sel" and mode ~= "off" then mode = "all" end
@@ -1522,6 +1980,9 @@ eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 eventFrame:RegisterEvent("SKILL_LINES_CHANGED")
 eventFrame:RegisterEvent("LEARNED_SPELL_IN_TAB")
 eventFrame:RegisterEvent("SPELLS_CHANGED")
+eventFrame:RegisterEvent("TRADE_SKILL_SHOW")
+eventFrame:RegisterEvent("TRADE_SKILL_UPDATE")
+eventFrame:RegisterEvent("TRADE_SKILL_FILTER_UPDATE")
 eventFrame:RegisterEvent("WORLD_MAP_UPDATE")
 eventFrame:SetScript("OnEvent", function(self, event, ...)
   NR:OnEvent(event, ...)

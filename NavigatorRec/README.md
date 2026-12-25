@@ -61,15 +61,35 @@ mapie.
   „znane/wszystkie" przy każdej kategorii. „Wszystkie" to osobne menu z pełną
   bazą 12 profesji do swobodnego przeglądania i wyszukiwania. Przełącznik jest
   nad listą kategorii albo pod poleceniem `/nr mode mine|all`.
-- **Skan książki zaklęć**: addon czyta zakładki i linki zaklęć
-  (`GetNumSpellTabs` / `GetSpellTabInfo` / `GetSpellLink`, indeksy
-  `offset+1 … offset+numSpells` dokładnie jak w `SpellBookFrame.lua` 3.3.5a),
-  więc wie, które receptury znasz, a których jeszcze nie. Dodatkowo podczas
-  skanu pyta `IsSpellKnown` o każdą recepturę z bazy — raz, a nie przy każdym
-  filtrowaniu listy. Skan powtarza się po `SPELLS_CHANGED`,
-  `LEARNED_SPELL_IN_TAB` i `SKILL_LINES_CHANGED`, a `/nr scan` wypisuje
-  statystyki (zakładki, zaklęcia, potwierdzenia `IsSpellKnown`, znane receptury,
-  wykryte profesje).
+- **Znane receptury z kilku niezależnych źródeł**:
+  - książka zaklęć — zakładki i linki (`GetNumSpellTabs` / `GetSpellTabInfo` /
+    `GetSpellLink`, indeksy `offset+1 … offset+numSpells` dokładnie jak
+    w `SpellBookFrame.lua` 3.3.5a), a gdy klient nie zwraca linków dla części
+    zaklęć, receptura jest rozpoznawana po nazwie zaklęcia;
+  - `IsSpellKnown` — pytane raz podczas skanu o każdą recepturę z bazy, a nie
+    przy każdym filtrowaniu listy;
+  - **okno rzemiosła** (`GetTradeSkillRecipeLink`, `GetTradeSkillItemLink`,
+    nazwa wiersza) — w stockowym kliencie 3.3.5a pokazuje wyłącznie receptury,
+    które gracz ma, więc działa nawet wtedy, gdy książka zaklęć i `IsSpellKnown`
+    zawodzą. Wystarczy otworzyć okno swojej profesji; okno cudzej profesji
+    (link) jest pomijane, a wiersze nagłówków i filtry okna są uwzględniane
+    w diagnostyce. Wiersze, które klient sam oznacza jako nieznane receptury
+    (`unlearned`, `unknown`, `not known`), nigdy nie trafiają do znanych — to
+    zabezpieczenie na wypadek zmodyfikowanego klienta albo serwera, który
+    dodaje nieznane receptury do listy rzemiosła. Okno, które nie podaje nazwy
+    profesji (`GetTradeSkillLine` zwraca `UNKNOWN`, np. w trakcie ładowania),
+    jest pomijane w całości, a dopasowanie po nazwie wiersza działa tylko
+    wtedy, gdy nazwa profesji jest znana bazie;
+  - potwierdzonych receptur **nie kasuje** późniejszy pusty skan (pojedynczej
+    receptury w 3.3.5a nie da się oduczyć), a trafienia zapisują się
+    w `NavigatorRecDB.known` **osobno dla każdej postaci** — po jednym udanym
+    wykryciu znasz je w kolejnych sesjach. `/nr known clear` czyści zapis.
+    Porzucenie profesji usuwa jej receptury, a zapisu to nie cofa automatycznie.
+  - Skan powtarza się po `SPELLS_CHANGED`, `LEARNED_SPELL_IN_TAB`,
+    `SKILL_LINES_CHANGED`, `TRADE_SKILL_SHOW`, `TRADE_SKILL_UPDATE`,
+    `TRADE_SKILL_FILTER_UPDATE`, po pierwszym otwarciu książki zaklęć oraz przy
+    otwarciu okna addona, jeśli nic nie jest znane. `/nr scan` wypisuje stan
+    każdego źródła, liczbę znanych receptur i próbkę diagnostyczną.
 - **Wykrywanie profesji** łączy cztery źródła: listę umiejętności, zaklęcie
   profesji w książce zaklęć, nazwę zakładki książki i `IsSpellKnown`. Skill line
   z rankiem 0 (porzucona profesja) nie jest zaliczany do „moich profesji".
@@ -83,9 +103,12 @@ mapie.
 
 ## Instalacja
 
-1. Rozpakuj `NavigatorRec-1.1.0.zip` do katalogu `Interface/AddOns/` klienta —
+1. Rozpakuj `NavigatorRec-1.1.1.zip` do katalogu `Interface/AddOns/` klienta —
    ma powstać `Interface/AddOns/NavigatorRec/` z plikiem `NavigatorRec.toc`.
 2. Uruchom grę i wpisz `/nr`.
+3. Jeśli licznik znanych receptur pokazuje `0`, otwórz okno swojej profesji
+   (np. Gotowanie) — skan okna rzemiosła wykrywa receptury niezależnie od książki
+   zaklęć. Wynik `/nr scan` pokaże, które źródło zadziałało.
 
 ## Polecenia
 
@@ -95,7 +118,8 @@ mapie.
 | `/nr prof <nazwa>` | otwiera z wybraną profesją, np. `/nr prof alchemy` |
 | `/nr search <tekst>` | wyszukuje recepturę |
 | `/nr mode mine\|all` | przełącza widok: moje profesje / wszystkie |
-| `/nr scan` | skanuje książkę zaklęć i wypisuje statystyki |
+| `/nr scan` | skanuje książkę zaklęć i okno rzemiosła, wypisuje diagnostykę |
+| `/nr known [clear]` | liczba znanych receptur; `clear` czyści zapis tej postaci |
 | `/nr map all\|sel\|off` | tryb pinów: wszystkie / tylko wybranej receptury / wyłączone |
 | `/nr coords on\|off` | panel współrzędnych na mapie |
 | `/nr lang pl\|en` | język interfejsu |
@@ -129,12 +153,12 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
 - Składnia Lua wszystkich plików (w tym `Data.lua`, 967,8 KB) — bez błędów.
 - Zgodność z Lua 5.1 (klient 3.3.5a): skan konstrukcji niedostępnych w 5.1
   (`goto`, `table.unpack`, `//`, `io`/`os`/`require`) — brak trafień.
-- Wykonanie kodu na mocku API WoW: **635 kontroli, 0 błędów**, w pięciu
+- Wykonanie kodu na mocku API WoW: **746 kontroli, 0 błędów**, w pięciu
   wariantach środowiska (domyślnym, bez `hooksecurefunc`, bez `SetBackdrop`,
   bez fontów z szablonów FrameXML oraz ze wszystkimi brakami naraz).
   Testy działają pod Lua 5.3 (fengari), więc zachowanie specyficzne dla 5.1
   jest sprawdzane osobno.
-- Test mutacyjny: **54 celowe uszkodzenia** (usunięte resolvery tooltipa,
+- Test mutacyjny: **79 celowych uszkodzeń** (usunięte resolvery tooltipa,
   dopasowanie linku po tekście nazwy, `SetSpell` traktujący indeks spellbooka
   jak ID receptury, zły krok i odwrócony kierunek kółka myszy, brak
   `EnableMouseWheel`, zepsuty `OnVerticalScroll`, domyślny krok strzałek paska,
@@ -153,8 +177,27 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
   rozmiaru / bez dzielenia tekstu z nową linią, przycisk minimapy nigdy nie
   pokazany albo z wpisanym na sztywno poziomem 8 i strata `MEDIUM`, błąd
   modułu przerywający inicjalizację, tooltip przedmiotu bez nazwy z bazy albo
-  bez treści z klienta, ramka pomocnicza zostająca na ekranie po odczycie) —
-  **wszystkie 54 wykryte**.
+  bez treści z klienta, ramka pomocnicza zostająca na ekranie po odczycie,
+  skan okna rzemiosła nie pomijający cudzej profesji (link), wiersze-nagłówki
+  okna rzemiosła traktowane jak receptury, skan okna rzemiosła bez linku
+  wytwarzanego przedmiotu albo bez dopasowania po nazwie wiersza, oznaczanie
+  wszystkich receptur o wspólnym przedmiocie, link receptury czytany tylko jako
+  `spell:` (bez `enchant:`), okno rzemiosła nie oznaczające profesji gracza,
+  dopasowanie po nazwie wiersza bez ograniczenia do profesji okna, pusty skan
+  kasujący wcześniej potwierdzone receptury, nazwy z książki wyłączane, gdy
+  w książce jest jakikolwiek link, `ScanAll` bez skanu okna rzemiosła, ponowka
+  przy pustym stanie nigdy nie skanująca, otwarcie okna addona nie ponawiające
+  skanu, znane receptury nie zapisywane w `SavedVariables`, zapis wczytujący ID
+  spoza bazy receptur, `/nr known clear` nie usuwający zapisu postaci, zapis
+  znanych receptur wspólny dla wszystkich postaci, diagnostyka `/nr scan` bez
+  stanu okna rzemiosła albo bez ostrzeżenia o zawężonej liście, wiersze
+  oznaczone przez klienta jako nieznane receptury trafiające do znanych, każdy
+  wiersz okna rzemiosła uznany za nieznaną recepturę, diagnostyka `/nr scan` bez
+  ostrzeżenia o pominiętych nieznanych wierszach, okno rzemiosła bez nazwy
+  profesji (`UNKNOWN`) skanowane mimo wszystko, dopasowanie po nazwie wiersza,
+  gdy nazwa profesji jest bazie nieznana, diagnostyka `/nr scan` bez ostrzeżenia
+  o niegotowym oknie) —
+  **wszystkie 79 wykryte**.
 - Audyt nazw API względem katalogu funkcji i metod wyekstrahowanego z silnika
   3.3.5a: wszystkie użyte funkcje globalne, metody ramek i tooltipa, szablony
   `CreateFrame`, obiekty fontów, zdarzenia i handlery skryptów istnieją
@@ -207,6 +250,15 @@ to jest to do zgłoszenia.
   więc oznaczenie „tylko podczas wydarzenia” nie ma na czym się objawić.
 - Nazwy receptur i przedmiotów pochodzą z klienta gry (`GetSpellInfo`,
   `GetItemInfo`); nazwy NPC, stref i wydarzeń są w bazie po angielsku.
+- Okno rzemiosła w stockowym kliencie 3.3.5a pokazuje wyłącznie receptury, które
+  zna gracz — tak wynika z FrameXML 3.3.5a (brak obsługi wierszy nieznanych
+  receptur) i z opisów `GetTradeSkillInfo`. Gdyby zmodyfikowany klient albo
+  serwer dodał do tej listy receptury nieznane i nie oznaczył ich własnym typem
+  wiersza, addon uznałby je za znane; w takim przypadku `/nr known clear`
+  czyści zapis tej postaci.
+- Zapis znanych receptur zakłada, że receptury zna się na stałe. Porzucenie
+  profesji w 3.3.5a usuwa jej receptury, ale addon nie cofa tego w zapisie —
+  po porzuceniu profesji użyj `/nr known clear`, żeby wyczyścić zapis tej postaci.
 
 ## Regeneracja bazy
 
