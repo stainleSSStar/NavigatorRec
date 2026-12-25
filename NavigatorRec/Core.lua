@@ -4,7 +4,7 @@ local addonName, ns = ...
 
 local NR = ns
 NR.name = addonName
-NR.version = "1.1.2"
+NR.version = "1.1.3"
 
 local D = NavigatorRec_Data
 NR.Data = D

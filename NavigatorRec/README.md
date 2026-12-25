@@ -53,7 +53,11 @@ mapie.
   klienta — na zdrowym kliencie jest niewidoczna. Tryby: `/nr tipbg auto`
   (domyślnie), `on` (zawsze — na wypadek przezroczystej tekstury tła w MPQ) i
   `off`. Samo `/nr tipbg` wypisuje, co addon widzi o tle obu tooltipów, a w
-  trybie `auto` z widocznym tłem podpowiada `/nr tipbg on`.
+  trybie `auto` z widocznym tłem podpowiada `/nr tipbg on`. Gdy tooltip jest
+  pokazany, dochodzi pomiar geometrii: liczba linii, prostokąt ramki, najniższa
+  widoczna linia tekstu (nazwa regionu, dół, lewo, prawo, skrócony tekst),
+  prostokąt i warstwa podkładu oraz werdykt, czy ostatnia linia wystaje poniżej
+  ramki i o ile pikseli.
 - **Alt + klik** na przedmiocie, zaklęciu albo ulepszeniu otwiera powiązaną
   recepturę w oknie addona.
 - Filtrowanie (znane / nieznane / dostępne), wyszukiwanie (działa też bez
@@ -111,7 +115,7 @@ mapie.
 
 ## Instalacja
 
-1. Rozpakuj `NavigatorRec-1.1.2.zip` do katalogu `Interface/AddOns/` klienta —
+1. Rozpakuj `NavigatorRec-1.1.3.zip` do katalogu `Interface/AddOns/` klienta —
    ma powstać `Interface/AddOns/NavigatorRec/` z plikiem `NavigatorRec.toc`.
 2. Uruchom grę i wpisz `/nr`.
 3. Jeśli licznik znanych receptur pokazuje `0`, otwórz okno swojej profesji
@@ -129,7 +133,7 @@ mapie.
 | `/nr scan` | skanuje książkę zaklęć i okno rzemiosła, wypisuje diagnostykę |
 | `/nr known [clear]` | liczba znanych receptur; `clear` czyści zapis tej postaci |
 | `/nr map all\|sel\|off` | tryb pinów: wszystkie / tylko wybranej receptury / wyłączone |
-| `/nr tipbg [auto\|on\|off]` | tło tooltipów gry; bez argumentu wypisuje diagnostykę |
+| `/nr tipbg [auto\|on\|off]` | tło tooltipów gry; bez argumentu wypisuje diagnostykę, a z pokazanym tooltipem także geometrię |
 | `/nr coords on\|off` | panel współrzędnych na mapie |
 | `/nr lang pl\|en` | język interfejsu |
 | `/nr minimap` | pokazuje / ukrywa przycisk minimapy |
@@ -162,13 +166,13 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
 - Składnia Lua wszystkich plików (w tym `Data.lua`, 967,8 KB) — bez błędów.
 - Zgodność z Lua 5.1 (klient 3.3.5a): skan konstrukcji niedostępnych w 5.1
   (`goto`, `table.unpack`, `//`, `io`/`os`/`require`) — brak trafień.
-- Wykonanie kodu na mocku API WoW: **822 kontrole, 0 błędów** (w wariantach
-  bez metod tła: 771), w pięciu wariantach środowiska (domyślnym, bez
+- Wykonanie kodu na mocku API WoW: **868 kontroli, 0 błędów** (w wariantach
+  bez metod tła: 817), w pięciu wariantach środowiska (domyślnym, bez
   `hooksecurefunc`, bez `SetBackdrop`, bez fontów z szablonów FrameXML oraz ze
   wszystkimi brakami naraz).
   Testy działają pod Lua 5.3 (fengari), więc zachowanie specyficzne dla 5.1
   jest sprawdzane osobno.
-- Test mutacyjny: **116 celowych uszkodzeń** (usunięte resolvery tooltipa,
+- Test mutacyjny: **141 celowych uszkodzeń** (usunięte resolvery tooltipa,
   dopasowanie linku po tekście nazwy, `SetSpell` traktujący indeks spellbooka
   jak ID receptury, zły krok i odwrócony kierunek kółka myszy, brak
   `EnableMouseWheel`, zepsuty `OnVerticalScroll`, domyślny krok strzałek paska,
@@ -217,8 +221,18 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
   o trybie `on` bez tła, brak wskazówki o trybie `auto` w trybie `off`, tło
   podkładu z pliku MPQ albo w warstwie
   `OVERLAY`, tryby `on`/`off` bez skutku, `/nr tipbg` bez diagnostyki, domyślny
-  tryb `on`) —
-  **wszystkie 116 wykrytych**.
+  tryb `on`, odwrócony warunek „linia poniżej ramki" w geometrii, werdykt
+  geometrii zawsze albo nigdy, ukryty region albo tekstura liczone jako ostatnia
+  linia, najwyższa linia zamiast najniższej, wybór ostatniej linii po górze
+  regionu, brak podpowiedzi albo podpowiedź przy pokazanym tooltipie, ukryty
+  tooltip mierzony jak pokazany, brak komunikatu o nieudanym odczycie regionów,
+  brak raportu o podkładzie albo prostokąt podkładu wzięty z tooltipa, warstwa
+  podkładu zawsze nieznana, liczba linii zawsze nieznana, góra i dół ramki albo
+  dół i lewo linii wypisane odwrotnie, tekst ostatniej linii nieucięty, ucięty
+  do 5 bajtów, ucięty w środku znaku UTF-8 albo bez transliteracji, błąd
+  `GetRegions`, odczytu prostokąta albo `IsShown` przerywający komendę, `%d`
+  w liczbie linii) —
+  **wszystkie 141 wykrytych**.
 - Audyt nazw API względem katalogu funkcji i metod wyekstrahowanego z silnika
   3.3.5a: wszystkie użyte funkcje globalne, metody ramek i tooltipa, szablony
   `CreateFrame`, obiekty fontów, zdarzenia i handlery skryptów istnieją
@@ -292,6 +306,10 @@ to jest to do zgłoszenia.
   w najniższej przypisywalnej warstwie (`BACKGROUND`) lub w warstwie spoza
   listy 3.3.5a, podkład nie jest pokazywany — nigdy nie zasłania tekstu
   tooltipa. Podkład znika razem z tooltipem, także gdy ten ukryje inny addon.
+- Pomiar geometrii w `/nr tipbg` działa tylko dla tooltipa pokazanego w chwili
+  wpisania komendy; na ukrytym prostokąty są nieaktualne, więc addon wypisuje
+  wtedy podpowiedź. Pomiar jest wyłącznie diagnostyczny — niczego nie zmienia
+  w rysowaniu tooltipa ani w podkładzie.
 
 ## Regeneracja bazy
 

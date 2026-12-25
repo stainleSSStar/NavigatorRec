@@ -388,11 +388,86 @@ local function fmtNum(v)
   return format("%.2f", v)
 end
 
+local GEOM_TEXT_MAX = 40
+
+-- Prostokąt obiektu w układzie ekranu (góra/dół/lewo/prawo). nil, gdy obiekt nie
+-- ma tych metod albo wywołanie się nie powiedzie: diagnostyka nie może wyłożyć
+-- komendy.
+local function geomRect(obj)
+  if type(obj) ~= "table" then return nil end
+  if type(obj.GetTop) ~= "function" or type(obj.GetBottom) ~= "function"
+    or type(obj.GetLeft) ~= "function" or type(obj.GetRight) ~= "function" then
+    return nil
+  end
+  local ok, top, bottom, left, right = pcall(function()
+    return obj:GetTop(), obj:GetBottom(), obj:GetLeft(), obj:GetRight()
+  end)
+  if not ok then return nil end
+  return { top = top, bottom = bottom, left = left, right = right }
+end
+
+-- Najniższa widoczna linia tekstu w tooltipie: pokazany region FontString o
+-- najmniejszym GetBottom (najniżej na ekranie). Zwraca { rect, name, text } albo
+-- nil, gdy nie da się jej ustalić. Ukryte regiony (nieużyte linie szablonu) i
+-- nie-napisy (tekstury tła, ikony) pomijamy.
+local function lowestTextLine(tt)
+  if type(tt.GetRegions) ~= "function" then return nil end
+  local ok, regions = pcall(function()
+    return { tt:GetRegions() }
+  end)
+  if not ok or type(regions) ~= "table" then return nil end
+  local best
+  for i = 1, #regions do
+    local r = regions[i]
+    if type(r) == "table" and type(r.GetObjectType) == "function"
+      and type(r.IsShown) == "function" then
+      local okT, kind = pcall(r.GetObjectType, r)
+      local okS, shown = pcall(r.IsShown, r)
+      if okT and kind == "FontString" and okS and shown then
+        local rect = geomRect(r)
+        if rect and type(rect.bottom) == "number" then
+          if not best or rect.bottom < best.rect.bottom then
+            best = { rect = rect, region = r }
+          end
+        end
+      end
+    end
+  end
+  if not best then return nil end
+  local name, text
+  if type(best.region.GetName) == "function" then
+    local okN, n = pcall(best.region.GetName, best.region)
+    if okN and type(n) == "string" then name = n end
+  end
+  if type(best.region.GetText) == "function" then
+    local okX, t = pcall(best.region.GetText, best.region)
+    if okX and type(t) == "string" then text = t end
+  end
+  return { rect = best.rect, name = name, text = text }
+end
+
+-- Tekst linii do raportu: jak wszystko, co trafia na ekran, bez polskich znaków
+-- (NR:Plain), bez znaków nowej linii, ucięty do GEOM_TEXT_MAX bajtów, ale bez
+-- rozcinania znaku UTF-8 (kolejny bajt nie może być bajtem kontynuacji).
+local function shortText(t)
+  if type(t) ~= "string" then return "?" end
+  local s = (NR:Plain(t):gsub("[\r\n]", " "))
+  if #s <= GEOM_TEXT_MAX then return s end
+  local cut = GEOM_TEXT_MAX
+  while cut > 0 and cut < #s do
+    local b = string.byte(s, cut + 1)
+    if not b or b < 128 or b >= 192 then break end
+    cut = cut - 1
+  end
+  return sub(s, 1, cut) .. "..."
+end
+
 -- Wypisuje, co addon widzi o tle tooltipów klienta (diagnostyka /nr tipbg).
 function Tooltip:PrintBackdropState()
   local mode = self:BackdropMode()
   NR:Printf(NR:T("msg_tipbg_mode"), mode)
   local allVisible = true
+  local anyShown = false
   for _, tt in ipairs(self.frames or {}) do
     local name = (type(tt.GetName) == "function" and tt:GetName()) or "?"
     local bdText, bgFile, color, visible = NR:T("msg_tipbg_unknown"), "-", "?", false
@@ -422,6 +497,56 @@ function Tooltip:PrintBackdropState()
     local underOn = under ~= nil and type(under.IsShown) == "function" and under:IsShown()
     NR:Printf(NR:T("msg_tipbg_state"), name, bdText, bgFile, color, strata,
       NR:T(underOn and "msg_tipbg_under_on" or "msg_tipbg_under_off"))
+
+    -- Geometria: mierzymy tylko pokazany tooltip (na ukrytym prostokąty są
+    -- nieaktualne). Chodzi o to, czy ramka klienta obejmuje dopisane linie.
+    local shown = false
+    if type(tt.IsShown) == "function" then
+      local okS, v = pcall(tt.IsShown, tt)
+      if okS and v then shown = true end
+    end
+    if shown then
+      anyShown = true
+      local lines = "?"
+      if type(tt.NumLines) == "function" then
+        local okL, n = pcall(tt.NumLines, tt)
+        if okL and type(n) == "number" then lines = tostring(n) end
+      end
+      local fr = geomRect(tt)
+      NR:Printf(NR:T("msg_tipbg_geom_frame"), name, lines,
+        fmtNum(fr and fr.top), fmtNum(fr and fr.bottom), fmtNum(fr and fr.left),
+        fmtNum(fr and fr.right))
+      local line = lowestTextLine(tt)
+      if not line then
+        NR:Printf(NR:T("msg_tipbg_geom_unknown"), name)
+      else
+        NR:Printf(NR:T("msg_tipbg_geom_line"), line.name or "?",
+          fmtNum(line.rect.bottom), fmtNum(line.rect.left), fmtNum(line.rect.right),
+          shortText(line.text))
+        if fr and type(fr.bottom) == "number" and type(line.rect.bottom) == "number" then
+          local diff = fr.bottom - line.rect.bottom
+          if diff > 0.5 then
+            NR:Printf(NR:T("msg_tipbg_geom_below_yes"), fmtNum(diff))
+          else
+            NR:Printf(NR:T("msg_tipbg_geom_below_no"))
+          end
+        end
+      end
+      if under then
+        local ur = geomRect(under)
+        local us = "?"
+        if type(under.GetFrameStrata) == "function" then
+          local okU, s = pcall(under.GetFrameStrata, under)
+          if okU and type(s) == "string" then us = s end
+        end
+        NR:Printf(NR:T("msg_tipbg_geom_under"),
+          NR:T(underOn and "msg_tipbg_under_on" or "msg_tipbg_under_off"),
+          fmtNum(ur and ur.top), fmtNum(ur and ur.bottom), fmtNum(ur and ur.left),
+          fmtNum(ur and ur.right), us)
+      else
+        NR:Printf(NR:T("msg_tipbg_geom_under_none"))
+      end
+    end
   end
   -- Wskazówka na przypadek, którego nie da się wykryć: klient raportuje tło,
   -- ale jego tekstura jest przezroczysta. Wtedy pomaga tylko tryb "on".
@@ -429,6 +554,9 @@ function Tooltip:PrintBackdropState()
     NR:Printf(NR:T("msg_tipbg_hint_off"))
   elseif mode == "auto" and allVisible then
     NR:Printf(NR:T("msg_tipbg_hint_auto"))
+  end
+  if not anyShown then
+    NR:Printf(NR:T("msg_tipbg_geom_hint"))
   end
 end
 
