@@ -32,12 +32,21 @@ odkryć oraz współrzędnych. Powstał z poniższych źródeł.
   `itemextendedcost_dbc`, `faction_dbc`, `factiontemplate_dbc`, `map_dbc`,
   `areatable_dbc`, `worldmaparea_dbc` (awaryjnie, gdy brak pliku binarnego).
 
+## 2a. AzerothCore — baza świata (GPLv2)
+
+- Katalog `data/sql/base/db_world` repozytorium `azerothcore-wotlk`, commit
+  `be0162e7b6a63c146aa27840fe8d24d1eb201dc2`: `gameobject(_template)`, `creature(_template)`,
+  `item_template` oraz tabele `*_loot_template` (`GatherData.lua`).
+- Reguły zdobywania punktów: `Player::UpdateGatherSkill`, `Spell::CanOpenLock`,
+  `Spell::EffectSkinning`.
+
 ## 3. EonsDBC — binarne pliki DBC klienta 3.3.5a (brak zadeklarowanej licencji)
 
 - Repozytorium: <https://github.com/DreamCoreRev/EonsDBC>, gałąź `AzgathCore`
 - Użyte pliki: `WorldMapArea.dbc`, `DungeonMap.dbc`, `AreaTable.dbc`
   (prostokąty obszarów, piętra instancji, nazwy obszarów) oraz
-  `SkillLineAbility.dbc` (kolejność receptur w linkach profesji, `Links.lua`).
+  `SkillLineAbility.dbc` (kolejność receptur w linkach profesji, `Links.lua`),
+  `Lock.dbc`, `Spell.dbc` i `FactionTemplate.dbc` (`GatherData.lua`).
 - **Uwaga:** w repozytorium nie ma pliku licencji — w katalogu głównym są tylko
   `DBFilesClient/` i `README.md`, a samo README nie wspomina o licencji ani o
   prawach autorskich. Są to pliki danych wyekstrahowane z klienta gry 3.3.5a.

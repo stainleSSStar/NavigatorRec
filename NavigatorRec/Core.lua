@@ -4,7 +4,7 @@ local addonName, ns = ...
 
 local NR = ns
 NR.name = addonName
-NR.version = "1.2.1"
+NR.version = "1.3.0"
 
 local D = NavigatorRec_Data
 NR.Data = D
@@ -1518,6 +1518,7 @@ end
 function NR:ScanSkills()
   local skills, maxRanks, myProfs = {}, {}, {}
   local byName = {}
+  local gather, hidden = {}, false   -- umiejętności dla zakładki „Zbieranie"
   local listed   -- profesje z pełnej listy umiejętności; nil = lista niepełna
   for pi, p in pairs(self.Data.P) do
     byName[self:Normalize(p.n)] = pi
@@ -1531,7 +1532,7 @@ function NR:ScanSkills()
     -- Zwinięte nagłówki (np. "Professions") ukrywają swoje umiejętności. Rozwijamy
     -- je raz na sesję (i na /nr scan), bo każda zmiana wywołuje
     -- SKILL_LINES_CHANGED, czyli kolejny skan.
-    local collapsed, hidden = {}, false
+    local collapsed = {}
     for i = GetNumSkillLines() or 0, 1, -1 do
       local name, isHeader, isExpanded = GetSkillLineInfo(i)
       if isHeader and not isExpanded and name then
@@ -1546,9 +1547,14 @@ function NR:ScanSkills()
 
     for i = 1, GetNumSkillLines() or 0 do
       -- SkillFrame.lua: name, header, isExpanded, rank, numTempPoints, modifier, maxRank
-      local name, isHeader, _, skillRank, _, _, skillMaxRank = GetSkillLineInfo(i)
+      local name, isHeader, _, skillRank, tempPoints, modifier, skillMaxRank = GetSkillLineInfo(i)
       if name and name ~= "" and not isHeader then
         local pi = byName[self:Normalize(name)]
+        local key = pi == 10 and "mine" or self.Gather:SkillKey(name)
+        if key and (tonumber(skillRank) or 0) > 0 then
+          gather[key] = { rank = tonumber(skillRank), max = tonumber(skillMaxRank) or 0,
+            bonus = (tonumber(tempPoints) or 0) + (tonumber(modifier) or 0) }
+        end
         if pi then
           local rank = tonumber(skillRank)
           -- skill line z rankiem 0 to porzucona profesja — nie zaliczamy jej
@@ -1614,6 +1620,12 @@ function NR:ScanSkills()
     end
   end
 
+  if hidden then
+    for key, s in pairs(self.gatherSkills or {}) do
+      if not gather[key] then gather[key] = s end
+    end
+  end
+  self.gatherSkills = gather
   self.skills = skills
   self.skillMax = maxRanks
   self.myProfs = myProfs
@@ -1761,11 +1773,12 @@ function NR:KnownCounts()
 end
 
 function NR:RefreshAfterScan()
+  if self.layer and self.Map then self.Map:Update() end   -- kolory pinów zależą od umiejętności
   local gui = self.GUI
   if not gui or not gui.frame then return end
   gui:UpdateLabels()
   gui:RefreshList()
-  if gui.selected then gui:RefreshDetails() end
+  if gui.selected or gui:Mode() == "gather" then gui:RefreshDetails() end
 end
 
 -- Prosi serwer o aktualną książkę zaklęć i od razu ją skanuje. Książka bywa
@@ -2065,6 +2078,8 @@ function NR:OnEvent(event, arg1)
     or event == "TRADE_SKILL_FILTER_UPDATE" then
     if event == "TRADE_SKILL_SHOW" then self.tradeFull = true end
     self:ScheduleScan(0.2)
+  elseif event == "CHAT_MSG_SKILL" then
+    self.Gather:OnSkillMessage(arg1)
   elseif event == "CHAT_MSG_SYSTEM" then
     self:OnSystemMessage(arg1)
   elseif event == "WORLD_MAP_UPDATE" then
@@ -2088,6 +2103,7 @@ function NR:Init()
   if db.minimap == nil then db.minimap = { hide = false, angle = 200 } end
   if db.window == nil then db.window = {} end
   if db.filter == nil then db.filter = "all" end
+  if db.gatherFilter == nil then db.gatherFilter = "points" end
   if db.sort == nil then db.sort = "skill" end
   if db.prof == nil then db.prof = 0 end
   if db.mode == nil then db.mode = "mine" end
@@ -2099,6 +2115,7 @@ function NR:Init()
   self:SetLanguage(db.lang or "pl")
 
   -- każdy moduł inicjalizujemy osobno: błąd jednego nie może wyłączyć reszty
+  self:InitModule(self.Gather, "Gather")
   self:InitModule(self.Tooltip, "Tooltip")
   self:InitModule(self.Map, "Map")
   self:InitModule(self.GUI, "GUI")
@@ -2130,6 +2147,7 @@ function NR:PrintHelp()
   self:Print(self:T("help_prof"))
   self:Print(self:T("help_search"))
   self:Print(self:T("help_mode"))
+  self:Print(self:T("help_gather"))
   self:Print(self:T("help_scan"))
   self:Print(self:T("help_known"))
   self:Print(self:T("help_map"))
@@ -2182,9 +2200,15 @@ function NR:SlashCommand(msg)
     end
   elseif cmd == "mode" or cmd == "tryb" then
     local mode = lower(rest or "")
-    if mode == "all" or mode == "wszystkie" then mode = "all" else mode = "mine" end
+    if mode == "all" or mode == "wszystkie" then
+      mode = "all"
+    elseif mode ~= "gather" then
+      mode = "mine"
+    end
     if self.GUI then self.GUI:SetMode(mode) end
     self:Print(self:T("msg_mode") .. " " .. mode)
+  elseif cmd == "gather" or cmd == "zbieranie" then
+    self.Gather:Command(rest)
   elseif cmd == "scan" or cmd == "skan" then
     self.tradeFull, self.skillsUnfolded = true, nil
     self:RequestSpellbook()
@@ -2264,6 +2288,7 @@ eventFrame:RegisterEvent("TRADE_SKILL_SHOW")
 eventFrame:RegisterEvent("TRADE_SKILL_UPDATE")
 eventFrame:RegisterEvent("TRADE_SKILL_FILTER_UPDATE")
 eventFrame:RegisterEvent("CHAT_MSG_SYSTEM")
+eventFrame:RegisterEvent("CHAT_MSG_SKILL")
 eventFrame:RegisterEvent("WORLD_MAP_UPDATE")
 eventFrame:SetScript("OnEvent", function(self, event, ...)
   NR:OnEvent(event, ...)

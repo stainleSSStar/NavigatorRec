@@ -75,6 +75,21 @@ mapie.
   „znane/wszystkie" przy każdej kategorii. „Wszystkie" to osobne menu z pełną
   bazą 12 profesji do swobodnego przeglądania i wyszukiwania. Przełącznik jest
   nad listą kategorii albo pod poleceniem `/nr mode mine|all`.
+- **Zakładka „Zbieranie i zamki"** — Herbalism, Mining, Smelting, Skinning
+  i Lockpicking, dopasowane do poziomu umiejętności postaci:
+  - kolor mówi, czy jest szansa na punkt (pomarańczowy duża, żółty dobra,
+    zielony mała, szary żadna, czerwony za trudne), a filtr „Dają punkty"
+    ustawia najlepsze pozycje na górze;
+  - zioła i żyły: co z nich wypada i w których strefach rosną; także moby,
+    z których zbiera się zioła i rudę;
+  - Smelting: progi punktów, składniki (klik prowadzi do rudy) i trenerzy;
+  - Skinning: ranking stref, moby z poziomem i liczbą, skóry z szansą. Strefy
+    startowe drugiej frakcji są oznaczone i spadają na liście;
+  - Lockpicking: skrzynie i drzwi w świecie oraz lockboxy — z kieszeni (strefy
+    i moby do okradania), z łupu i z łowienia;
+  - klik w strefę pokazuje punkty na mapie, a „Na mapie" całą listę naraz.
+    Na mapie świata przycisk „Zbieranie" przełącza umiejętności (LPM) i wyłącza
+    piny (PPM). Przy ponad 350 punktach piny są równomiernie przerzedzane;
 - **Znane receptury z kilku niezależnych źródeł**:
   - **link profesji** (`trade:`), który klient podaje dla każdej profesji
     w książce zaklęć — zawiera pełną listę znanych receptur, więc działa bez
@@ -128,11 +143,11 @@ mapie.
 
 ## Instalacja
 
-1. Rozpakuj `NavigatorRec-1.2.1.zip` do katalogu `Interface/AddOns/` klienta —
+1. Rozpakuj `NavigatorRec-1.3.0.zip` do katalogu `Interface/AddOns/` klienta —
    ma powstać `Interface/AddOns/NavigatorRec/` z plikiem `NavigatorRec.toc`.
 2. Uruchom grę i wpisz `/nr`.
-   Po aktualizacji z wersji 1.2.0 lub starszej uruchom grę ponownie: `/reload`
-   nie wczyta nowego pliku `Links.lua`.
+   Po aktualizacji ze starszej wersji uruchom grę ponownie: `/reload` nie wczyta
+   nowych plików.
 3. Jeśli licznik znanych receptur pokazuje `0`, otwórz okno swojej profesji
    (np. Gotowanie) — skan okna rzemiosła wykrywa receptury niezależnie od książki
    zaklęć. Wynik `/nr scan` pokaże, które źródło zadziałało.
@@ -145,6 +160,7 @@ mapie.
 | `/nr prof <nazwa>` | otwiera z wybraną profesją, np. `/nr prof alchemy` |
 | `/nr search <tekst>` | wyszukuje recepturę |
 | `/nr mode mine\|all` | przełącza widok: moje profesje / wszystkie |
+| `/nr gather [herb\|mine\|smelt\|skin\|lock] [map]` | zakładka „Zbieranie i zamki"; z `map` od razu na mapie |
 | `/nr scan` | skanuje książkę zaklęć i okno rzemiosła, wypisuje diagnostykę |
 | `/nr known [clear]` | liczba znanych receptur; `clear` czyści zapis tej postaci |
 | `/nr map all\|sel\|off` | tryb pinów: wszystkie / tylko wybranej receptury / wyłączone |
@@ -178,9 +194,9 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
 
 ## Jak to było sprawdzane
 
-Wersja 1.2.1: `python tests/run.py` (Lua 5.1, `pip install lupa`) — 86 kontroli,
+Wersja 1.3.0: `python tests/run.py` (Lua 5.1, `pip install lupa`) — 763 kontrole,
 0 błędów. Atrapa API nie zastępuje
-gry: wersja 1.2.1 nie była uruchamiana w prawdziwym kliencie.
+gry: wersja 1.3.0 nie była uruchamiana w prawdziwym kliencie.
 
 Poniższe wyniki dotyczą wersji 1.1.3 i nie były powtarzane:
 
@@ -318,6 +334,11 @@ Poniższe wyniki dotyczą wersji 1.1.3 i nie były powtarzane:
   wtedy podpowiedź. Pomiar jest wyłącznie diagnostyczny — niczego nie zmienia
   w rysowaniu tooltipa ani w podkładzie.
 
+- Zbieranie: progi i szanse na punkt pochodzą z reguł AzerothCore (wymagany
+  poziom +25 / +50 / +100). Serwer może mieć własne szanse. Liczby punktów to
+  wszystkie możliwe miejsca, a nie to, co stoi w danej chwili. Punkty w lochach
+  są tylko policzone, bez pinów.
+
 ## Regeneracja bazy
 
 ```bash
@@ -334,6 +355,13 @@ Potem strefy z danych terenu (`--check` tylko raportuje):
 python3 tools/fix_zones.py \
   --sql <katalog z creature.sql i gameobject.sql AzerothCore> \
   --areas <AreaTable 3.3.5 jako CSV> --maps <katalog na kafle terenu>
+```
+
+Zbieranie i zamki (`GatherData.lua`):
+
+```bash
+python3 tools/build_gather.py \
+  --sql <db_world AzerothCore> --dbc <pliki .dbc> --maps <katalog na kafle terenu>
 ```
 
 Kolejność receptur w linkach profesji (`Links.lua`):

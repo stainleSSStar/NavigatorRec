@@ -108,6 +108,10 @@ DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) CHAT[#CHAT + 1] = m end }
 SlashCmdList, UISpecialFrames = {}, {}
 BOOKTYPE_SPELL = "spell"
 ITEM_SPELL_KNOWN = "Already known"
+ERR_SKILL_UP_SI = "Your skill in %s has increased to %d."
+SIDE, LEVELOFPLAYER = "Alliance", 20
+function UnitFactionGroup() return SIDE end
+function UnitLevel() return LEVELOFPLAYER end
 ERR_LEARN_RECIPE_S = "You have learned how to create a new item: %s."
 
 function hooksecurefunc(a, b, c)
@@ -180,7 +184,7 @@ function GetNumSkillLines() return #skillRows() end
 function GetSkillLineInfo(i)
   local r = skillRows()[i]
   if r.header then return r.header, 1, r.open and 1 or nil, 0, 0, 0, 0 end
-  return r[1], nil, nil, r[2], 0, 0, r[3]
+  return r[1], nil, nil, r[2], 0, r[4] or 0, r[3]
 end
 local function skillToggle(open)
   return function(i) skillRows()[i].open = open SKILLCHANGES = SKILLCHANGES + 1 fire("SKILL_LINES_CHANGED") end

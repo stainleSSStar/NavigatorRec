@@ -248,6 +248,171 @@ case("map", function()
   TERRAIN, LEVEL = nil, 0
 end)
 
+case("gathering", function()
+  local GA, GUI = NR.Gather, NR.GUI
+  local saved = SKILLS
+  local gather = { header = "Gathering", open = false,
+    { "Herbalism", 60, 150, 15 }, { "Mining", 74, 75 }, { "Skinning", 50, 75 }, { "Lockpicking", 70, 100 } }
+  SKILLS = { gather }
+  NR.skillsUnfolded = nil
+  FIRE("SKILL_LINES_CHANGED") TICK(2)
+
+  local function find(cat, name, req)
+    for _, e in ipairs(GA:Entries(cat)) do
+      if GA:Name(e) == name and (not req or e.req == req) then return e end
+    end
+    error("no entry: " .. name)
+  end
+  local function tierAt(cat, name, rank, bonus)
+    local key = cat == "smelt" and "mine" or cat
+    local old = NR.gatherSkills[key]
+    NR.gatherSkills[key] = { rank = rank, bonus = bonus or 0, max = 450 }
+    local t = GA:Tier(find(cat, name))
+    NR.gatherSkills[key] = old
+    return t
+  end
+
+  -- umiejętności, także w zwiniętej grupie
+  local rank, total, cap = GA:Skill("herb")
+  check("herbalism with racial bonus", rank == 60 and total == 75 and cap == 150)
+  check("skinning and lockpicking", GA:Skill("skin") == 50 and GA:Skill("lock") == 70)
+  check("smelting uses mining", GA:Skill("smelt") == 74)
+
+  -- progi: +25 żółty, +50 zielony, +100 szary; wymaganie liczy premię, szansa nie
+  for _, v in ipairs({ { 64, 5 }, { 65, 1 }, { 89, 1 }, { 90, 2 }, { 114, 2 }, { 115, 3 }, { 164, 3 }, { 165, 4 } }) do
+    check("Tin Vein at " .. v[1], tierAt("mine", "Tin Vein", v[1]) == v[2])
+  end
+  check("bonus opens Briarthorn", tierAt("herb", "Briarthorn", 60) == 5 and tierAt("herb", "Briarthorn", 60, 15) == 1)
+  check("Copper Vein goes grey", tierAt("mine", "Copper Vein", 101) == 4)
+
+  -- skórowanie: poziom moba x 5, a dla 10-19 (poziom - 10) x 10
+  local function mob(lo, hi) return GA:Tier({ cat = "skin", m = { l = lo, h = hi, n = "x" } }) end
+  NR.gatherSkills.skin.rank = 50
+  check("skinning levels", mob(15, 15) == 1 and mob(16, 16) == 5 and mob(14, 16) == 1 and mob(5, 5) == 3)
+  NR.gatherSkills.skin.rank = 150
+  check("skinning above 20", mob(30, 30) == 1 and mob(31, 31) == 5 and mob(20, 20) == 3 and mob(9, 9) == 4)
+  NR.gatherSkills.skin.rank = 50
+
+  -- ranking: najlepsze na górze, nic bez punktu ani za trudnego
+  for _, c in ipairs(GA.cats) do
+    local list = GA:List(c.key, "points", "", false)
+    local bad = 0
+    for _, e in ipairs(list) do if e.tier < 1 or e.tier > 3 then bad = bad + 1 end end
+    check("only skill-ups: " .. c.key, #list > 0 and bad == 0)
+    for _, e in ipairs(GA:List(c.key, "all", "", false)) do
+      local d = GA:Details(e)
+      check("details: " .. e.key, #d.sources > 0 and d.name ~= "" and not d.sub:find("ga_") and not d.sub:find("%%"))
+    end
+  end
+  check("best herb first", GA:List("herb", "points", "", false)[1].name == "Briarthorn")
+  check("too hard", GA:List("mine", "hard", "", false)[1].req > 74)
+  check("search by mob", #GA:List("skin", "all", "zhevra runner", false) == 1)
+  check("Mulgore is marked for Alliance", GA:Tier(find("skin", "Mulgore")) <= 5)
+
+  -- lockboxy: z kieszeni, z właściwych stref i tylko od wrogów
+  local junk
+  for _, e in ipairs(GA:Entries("lock")) do if e.b and e.b.i == 16883 then junk = e end end
+  local stolen, zones = GA:Details(junk), 0
+  for _, s in ipairs(stolen.sources) do if s.layer then zones = zones + 1 end end
+  check("where to steal Worn Junkbox", zones > 10 and junk.req == 70)
+  local friends = 0
+  for _, s in ipairs(stolen.sources) do
+    for _, l in ipairs(s.layer and s.layer.list or {}) do if l.src.f == 1 then friends = friends + 1 end end
+  end
+  check("no friendly targets", friends == 0)
+
+  -- punkty mieszczą się na mapach istniejących stref
+  local spots, off = 0, 0
+  for _, list in ipairs({ NavigatorRec_Gather.O, NavigatorRec_Gather.M }) do
+    for _, src in ipairs(list) do
+      for wid in pairs(src.p or {}) do
+        local pts = GA:Points(src, wid)
+        if not NR.Data.A[wid] or #pts == 0 or #pts % 2 == 1 then off = off + 1 end
+        for _, v in ipairs(pts) do if not (v >= 0 and v <= 100.1) then off = off + 1 end end
+        spots = spots + #pts / 2
+      end
+    end
+  end
+  check("spots are on the maps (" .. spots .. ")", off == 0 and spots > 30000)
+
+  -- wytapianie: składnik prowadzi do żyły
+  local tin = GA:Details(find("smelt", NR:GetRecipeName(3304)))
+  local go
+  for _, s in ipairs(tin.sources) do go = go or s.go end
+  check("reagent leads to the vein", go and go.name == "Tin Vein")
+  for _, sid in ipairs(NR.idx.profRecipes[10]) do
+    check("reagents known: " .. sid, #(NavigatorRec_Gather.S[sid] or {}) >= 2)
+  end
+
+  -- okno
+  GUI:ShowGather("mine")
+  check("tab opens", GUI:Mode() == "gather" and GUI.rows[1].entry and GUI.rows[1].name.text == "Tin Vein")
+  check("profession rows are hidden", not GUI.profButtons[1]:IsShown() and GUI.catButtons[2]:IsShown())
+  GUI.rows[1].scripts.OnClick(GUI.rows[1])
+  check("details are filled", GUI.detailName.text == "Tin Vein" and #GUI.sources > 5)
+  local zone
+  for _, s in ipairs(GUI.sources) do if s.layer and not zone then zone = s end end
+  GUI:SourceClicked(zone)
+  TICK(2)
+  local function shown()
+    local n = 0
+    for _, f in ipairs(FRAMES) do if f.data and f.shown then n = n + 1 end end
+    return n
+  end
+  check("zone opens on the map with pins", MAPID == zone.wid and shown() > 5 and shown() == NR.Map.gatherCount)
+  local pin
+  for _, f in ipairs(FRAMES) do if f.data and f.shown then pin = f end end
+  check("pin position", math.abs(pin.point[4] - pin.data.x * 10) < 0.01 and math.abs(pin.point[5] + pin.data.y * 5) < 0.01)
+  pin.scripts.OnEnter(pin)
+  local frames = #FRAMES
+  NR.Map:Update()
+  check("no new frames on refresh", #FRAMES == frames)
+  pin.scripts.OnClick(pin, "RightButton")
+  check("right click clears the layer", shown() == 0 and NR.layer == nil)
+
+  -- wszystkie zamki naraz i limit pinów
+  GUI:ShowGather("lock")
+  GUI.npcClear.scripts.OnClick()
+  check("lockable chests on the map", NR.layer and NR.layer.cat == "lock" and shown() > 0)
+  NR:SlashCommand("gather skin map")
+  check("pin limit", shown() > 100 and shown() <= 350 and NR.Map.gatherCount >= shown())
+  for _ = 1, 6 do NR.Map.gatherBtn.scripts.OnClick(NR.Map.gatherBtn, "LeftButton") end
+  NR.Map.gatherBtn.scripts.OnClick(NR.Map.gatherBtn, "RightButton")
+  check("map button turns off", NR.layer == nil and shown() == 0)
+
+  -- nowy poziom przy zwiniętej grupie
+  FIRE("CHAT_MSG_SKILL", "Your skill in Herbalism has increased to 61.")
+  FIRE("CHAT_MSG_SKILL", "Your skill in Mining has increased to 75.")
+  check("skill-up message", GA:Skill("herb") == 61 and GA:Skill("mine") == 75 and NR.skills[10] == 75)
+  GUI:ShowGather("mine")
+  check("rank limit is reported", GUI.status.text:find("trenera") ~= nil)
+
+  -- powrót do receptur
+  GUI:SetMode("all")
+  check("recipes are back", GUI.rows[1].sid and not GUI.rows[1].entry and GUI.profButtons[1]:IsShown() and not GUI.catButtons[1]:IsShown())
+  GUI:ShowGather("herb")
+  GUI:ShowRecipe(2330)
+  check("recipe link leaves the tab", GUI:Mode() ~= "gather" and GUI.selected == 2330)
+  for _, lang in ipairs({ "en", "pl" }) do
+    NR:SlashCommand("lang " .. lang)
+    for _, c in ipairs(GA.cats) do GUI:ShowGather(c.key) end
+  end
+  for key in pairs(NR.Locales.pl) do check("translated: " .. key, NR.Locales.en[key]) end
+
+  -- postać bez umiejętności
+  SKILLS = { { header = "Class Skills", open = true, { "Affliction", 400, 400 } } }
+  NR.gatherSkills, NR.skills = nil, {}
+  FIRE("SKILL_LINES_CHANGED") TICK(2)
+  check("no skill", GA:Skill("lock") == nil and #GA:List("lock", "points", "", false) > 50)
+  for _, c in ipairs(GA.cats) do
+    GUI:ShowGather(c.key)
+    GUI.rows[1].scripts.OnClick(GUI.rows[1])
+  end
+  SKILLS = saved
+  GUI:SetMode("mine")
+  WorldMapFrame.shown = false
+end)
+
 case("window", function()
   NR:SlashCommand("")
   NR:SlashCommand("scan")

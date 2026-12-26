@@ -86,9 +86,13 @@ function Map:Update()
   self.currentVariant = variant
   NR.currentAreaID = wid
 
+  self:UpdateGatherPins(wid, variant)
+  self:UpdateGatherButton()
+
   local show = {}
   local mode = (NR.db and NR.db.mapMode) or "all"
-  if wid and mode ~= "off" then
+  -- warstwa zbierania ma setki punktów: piny receptur by się w niej gubiły
+  if wid and mode ~= "off" and not NR.layer then
     local byVar = NR.idx.areaNPCs[wid]
     local npcs = byVar and byVar[variant]
     if npcs then
@@ -144,6 +148,83 @@ function Map:Update()
   end
 
   self:UpdateModeButton()
+end
+
+-- Piny zakładki „Zbieranie": osobna pula, mniejsze, w kolorze szansy na punkt.
+local GPIN_SIZE, GPIN_LIMIT = 14, 350
+local gpins = {}
+
+local function GetGatherPin(i)
+  local p = gpins[i]
+  if p then return p end
+  p = CreateFrame("Button", nil, WorldMapButton)
+  p:SetWidth(GPIN_SIZE)
+  p:SetHeight(GPIN_SIZE)
+  p:SetFrameLevel(WorldMapButton:GetFrameLevel() + 5)
+  p:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  p.bg = p:CreateTexture(nil, "BACKGROUND")
+  p.bg:SetAllPoints()
+  p.icon = p:CreateTexture(nil, "ARTWORK")
+  p.icon:SetPoint("TOPLEFT", 2, -2)
+  p.icon:SetPoint("BOTTOMRIGHT", -2, 2)
+  p.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+  p:SetScript("OnEnter", function(self) Map:GatherPinOnEnter(self) end)
+  p:SetScript("OnLeave", function()
+    local tip = NR:GetTip()
+    if tip then tip:Hide() end
+  end)
+  p:SetScript("OnClick", function(self, button)
+    if button == "RightButton" then
+      NR.Gather:ClearLayer()
+    elseif NR.GUI then
+      NR.GUI:ShowGather(self.data.l.e.cat, self.data.l.e.key)
+    end
+  end)
+  gpins[i] = p
+  return p
+end
+
+function Map:UpdateGatherPins(wid, variant)
+  local w, h = WorldMapButton:GetWidth(), WorldMapButton:GetHeight()
+  if not w or not h or w <= 0 or h <= 0 then w, h = 1002, 668 end
+  -- mapa odświeża się często, a pinów są setki: rysujemy tylko po zmianie
+  local first = NR.layer and NR.layer.list[1]
+  local rank = first and NR.Gather:Skill(first.e.cat)
+  local key = table.concat({ NR.layer and NR.layer.id or 0, wid or 0, variant or 0, w, h, rank or 0 }, ":")
+  if key == self.gatherKey then return end
+  self.gatherKey = key
+
+  local list, total = {}, 0
+  -- punkty są tylko dla map stref, nie dla pięter
+  if NR.layer and wid and (variant or 0) == 0 then
+    list, total = NR.Gather:Pins(NR.layer, wid, GPIN_LIMIT)
+  end
+  self.gatherCount = total
+  for i, d in ipairs(list) do
+    local p = GetGatherPin(i)
+    p.data, p.areaID = d, wid
+    p:ClearAllPoints()
+    p:SetPoint("CENTER", WorldMapButton, "TOPLEFT", d.x / 100 * w, -d.y / 100 * h)
+    local src = d.l.src
+    p.icon:SetTexture(src.i and not d.l.e.b and NR:GetItemIcon(src.i[1]) or NR.Gather:Icon(d.l.e))
+    p.bg:SetTexture(d.color[1], d.color[2], d.color[3], 1)
+    p:Show()
+  end
+  for i = #list + 1, #gpins do gpins[i]:Hide() end
+end
+
+function Map:GatherPinOnEnter(pin)
+  local tip = NR:GetTip()
+  if not tip or not pin.data then return end
+  tip:SetOwner(pin, "ANCHOR_RIGHT")
+  tip:ClearLines()
+  NR.Gather:PinTip(tip, pin)
+  tip:AddLine(format("%s   X: %.1f   Y: %.1f", NR:GetZoneName(pin.areaID), pin.data.x, pin.data.y), 0.6, 1, 0.6)
+  local dist, dir = NR:DistanceTo(pin.areaID, 0, pin.data.x, pin.data.y)
+  if dist and dir then tip:AddLine(format(NR:T("direction_fmt"), dir, dist), 1, 0.9, 0.5) end
+  tip:AddLine(" ")
+  tip:AddLine(NR:T("ga_pin_click"), 0.5, 0.8, 1)
+  tip:Show()
 end
 
 function Map:PinOnEnter(pin)
@@ -315,6 +396,54 @@ function Map:CreateModeButton()
   self:UpdateModeButton()
 end
 
+-- Drugi przycisk, nad trybem pinów: warstwa zbierania.
+function Map:CreateGatherButton()
+  local b = CreateFrame("Button", "NavigatorRecMapGather", WorldMapButton)
+  b:SetWidth(170)
+  b:SetHeight(22)
+  b:SetPoint("BOTTOMRIGHT", self.modeBtn, "TOPRIGHT", 0, 4)
+  b:SetFrameLevel(WorldMapButton:GetFrameLevel() + 8)
+  b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+  local bg = b:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetTexture(0.1, 0.1, 0.14, 0.8)
+  b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+  b.label:SetPoint("CENTER", 0, 0)
+  b:SetScript("OnClick", function(_, button)
+    if button == "RightButton" then
+      NR.Gather:ClearLayer()
+    else
+      NR.Gather:CycleLayer()
+    end
+  end)
+  b:SetScript("OnEnter", function(self)
+    local tip = NR:GetTip()
+    if not tip then return end
+    tip:SetOwner(self, "ANCHOR_TOP")
+    tip:ClearLines()
+    tip:AddLine("NavigatorRec", 0.2, 1, 0.6)
+    tip:AddLine(NR:T("ga_map_hint"), 1, 1, 1)
+    tip:Show()
+  end)
+  b:SetScript("OnLeave", function()
+    local tip = NR:GetTip()
+    if tip then tip:Hide() end
+  end)
+  self.gatherBtn = b
+  self:UpdateGatherButton()
+end
+
+function Map:UpdateGatherButton()
+  local b = self.gatherBtn
+  if not b then return end
+  if NR.layer then
+    b.label:SetText(NR:T("ga_map_on", NR:Truncate(NR.layer.title, 30), self.gatherCount or 0))
+  else
+    b.label:SetText(NR:T("ga_map_off"))
+  end
+  b:SetWidth(math.max(120, (b.label:GetStringWidth() or 0) + 18))
+end
+
 function Map:CycleMode()
   local order = { "all", "sel", "off" }
   local cur = (NR.db and NR.db.mapMode) or "all"
@@ -385,6 +514,7 @@ end
 
 function Map:UpdateLocale()
   self:UpdateModeButton()
+  self:UpdateGatherButton()
   self:UpdateCoords()
 end
 
@@ -416,5 +546,6 @@ function Map:Init()
 
   self:CreateCoords()
   self:CreateModeButton()
+  self:CreateGatherButton()
   self:Update()
 end
