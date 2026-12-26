@@ -1,16 +1,18 @@
 ## Interface: 30300
 ## Title: NavigatorRec
-## Notes: Wszystkie receptury 3.3.5a, sprzedawcy i trenerzy na mapie, zbieranie, skorowanie i zamki.
-## Version: 1.3.0
+## Notes: Wszystkie receptury 3.3.5a, sprzedawcy i trenerzy na mapie, zbieranie, zamki, progi profesji i Riding.
+## Version: 1.4.0
 ## SavedVariables: NavigatorRecDB
 ## X-Category: Professions
 
 Data.lua
 Links.lua
 GatherData.lua
+TrainData.lua
 Locales.lua
 Core.lua
 Gather.lua
+Train.lua
 Tooltip.lua
 Map.lua
 GUI.lua

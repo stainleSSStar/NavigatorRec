@@ -102,12 +102,19 @@ function Map:Update()
         local spot = NR:GetSpot(nid, wid, variant)
         if spot then
           local isSel = (selSet and selSet[nid]) and true or false
-          if mode == "all" or isSel then
+          if NR.focus and NR.focus.npcID == nid then
+            -- wskazany w zakładce „Nauka": ma własny pin niżej
+          elseif mode == "all" or isSel then
             tinsert(show, { nid = nid, spot = spot, sel = isSel })
           end
         end
       end
     end
+  end
+
+  local focus = NR.focus
+  if focus and wid and not NR.layer and focus.spot.a == wid and (focus.spot.v or 0) == (variant or 0) then
+    tinsert(show, { nid = focus.npcID, spot = focus.spot, sel = true, focus = focus })
   end
 
   local w, h = WorldMapButton:GetWidth(), WorldMapButton:GetHeight()
@@ -118,7 +125,7 @@ function Map:Update()
   for i = 1, #show do
     local e = show[i]
     local p = GetPin(i)
-    p.npcID = e.nid
+    p.npcID, p.focus = e.nid, e.focus
     p.spot = e.spot
     p.areaID = wid
     p.variant = variant
@@ -130,8 +137,9 @@ function Map:Update()
     p:ClearAllPoints()
     p:SetPoint("CENTER", WorldMapButton, "TOPLEFT",
       e.spot.x / 100 * w, -e.spot.y / 100 * h)
-    p.icon:SetTexture(NR:GetNPCIcon(e.nid))
+    p.icon:SetTexture(e.focus and NR.Train:Icon(e.focus.e) or NR:GetNPCIcon(e.nid))
     local cr, cg, cb = NR:GetNPCColor(e.nid)
+    if e.focus then cr, cg, cb = 0.25, 0.9, 0.25 end
     p.bg:SetTexture(cr, cg, cb, 0.95)
     -- strefa przybliżona (punkt leży w nakładającym się prostokącie albo na
     -- granicy strefy): pin jest półprzezroczysty, żeby nie sugerować pewności
@@ -231,6 +239,18 @@ function Map:PinOnEnter(pin)
   local tip = NR:GetTip()
   if not tip then return end
   local nid = pin.npcID
+  if pin.focus then
+    tip:SetOwner(pin, "ANCHOR_RIGHT")
+    tip:ClearLines()
+    NR.Train:FocusTip(tip, pin.focus)
+    tip:AddLine(format("%s   X: %.1f   Y: %.1f", NR:GetZoneName(pin.areaID), pin.spot.x, pin.spot.y), 0.6, 1, 0.6)
+    local dist, dir = NR:DistanceTo(pin.areaID, pin.variant, pin.spot.x, pin.spot.y)
+    if dist and dir then tip:AddLine(format(NR:T("direction_fmt"), dir, dist), 1, 0.9, 0.5) end
+    tip:AddLine(" ")
+    tip:AddLine(NR:T("tr_pin_click"), 0.5, 0.8, 1)
+    tip:Show()
+    return
+  end
   local n = D.N[nid]
   if not n then return end
 
@@ -285,6 +305,14 @@ function Map:PinOnEnter(pin)
 end
 
 function Map:PinOnClick(pin, button)
+  if pin.focus then
+    if button == "RightButton" then
+      NR.Train:ClearFocus()
+    elseif NR.GUI then
+      NR.GUI:ShowPanel("train", pin.focus.e.cat, pin.focus.e.key)
+    end
+    return
+  end
   if button == "RightButton" then
     NR.db.mapMode = "all"
     self:Update()

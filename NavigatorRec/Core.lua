@@ -4,7 +4,7 @@ local addonName, ns = ...
 
 local NR = ns
 NR.name = addonName
-NR.version = "1.3.0"
+NR.version = "1.4.0"
 
 local D = NavigatorRec_Data
 NR.Data = D
@@ -1778,7 +1778,7 @@ function NR:RefreshAfterScan()
   if not gui or not gui.frame then return end
   gui:UpdateLabels()
   gui:RefreshList()
-  if gui.selected or gui:Mode() == "gather" then gui:RefreshDetails() end
+  if gui.selected or gui:Panel() then gui:RefreshDetails() end
 end
 
 -- Prosi serwer o aktualną książkę zaklęć i od razu ją skanuje. Książka bywa
@@ -2104,6 +2104,7 @@ function NR:Init()
   if db.window == nil then db.window = {} end
   if db.filter == nil then db.filter = "all" end
   if db.gatherFilter == nil then db.gatherFilter = "points" end
+  if db.trainFilter == nil then db.trainFilter = "all" end
   if db.sort == nil then db.sort = "skill" end
   if db.prof == nil then db.prof = 0 end
   if db.mode == nil then db.mode = "mine" end
@@ -2116,6 +2117,7 @@ function NR:Init()
 
   -- każdy moduł inicjalizujemy osobno: błąd jednego nie może wyłączyć reszty
   self:InitModule(self.Gather, "Gather")
+  self:InitModule(self.Train, "Train")
   self:InitModule(self.Tooltip, "Tooltip")
   self:InitModule(self.Map, "Map")
   self:InitModule(self.GUI, "GUI")
@@ -2148,6 +2150,7 @@ function NR:PrintHelp()
   self:Print(self:T("help_search"))
   self:Print(self:T("help_mode"))
   self:Print(self:T("help_gather"))
+  self:Print(self:T("help_train"))
   self:Print(self:T("help_scan"))
   self:Print(self:T("help_known"))
   self:Print(self:T("help_map"))
@@ -2202,13 +2205,15 @@ function NR:SlashCommand(msg)
     local mode = lower(rest or "")
     if mode == "all" or mode == "wszystkie" then
       mode = "all"
-    elseif mode ~= "gather" then
+    elseif mode ~= "gather" and mode ~= "train" then
       mode = "mine"
     end
     if self.GUI then self.GUI:SetMode(mode) end
     self:Print(self:T("msg_mode") .. " " .. mode)
   elseif cmd == "gather" or cmd == "zbieranie" then
     self.Gather:Command(rest)
+  elseif cmd == "train" or cmd == "nauka" then
+    self.Train:Command(rest)
   elseif cmd == "scan" or cmd == "skan" then
     self.tradeFull, self.skillsUnfolded = true, nil
     self:RequestSpellbook()

@@ -114,8 +114,10 @@ SPELL_EFFECT_CREATE_ITEM_2 = 157
 # gniazda na nadgarstki/rękawice) — filtr "musi mieć efekt" by je pominął.
 EXTRA_RECIPES = {55628, 55641, 60893, 61177, 61288, 69412}
 # Zaklęcia, które filtr przepuszcza, a które recepturami nie są
-# (10846 = ranga profesji First Aid ucząca się z książki).
-NOT_RECIPES = {10846}
+# (10846 = ranga profesji First Aid ucząca się z książki;
+#  57231 = „Death Knight Glyph 25", nieużywany wpis Blizzarda, który tworzy Glyph
+#  of Aimed Shot, choć prawdziwa receptura to 56994; nikt go nie uczy).
+NOT_RECIPES = {10846, 57231}
 
 CRAFT_EFFECTS = (SPELL_EFFECT_CREATE_ITEM, SPELL_EFFECT_ENCHANT_ITEM, SPELL_EFFECT_CREATE_ITEM_2)
 

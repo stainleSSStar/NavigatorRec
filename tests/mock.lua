@@ -110,6 +110,14 @@ BOOKTYPE_SPELL = "spell"
 ITEM_SPELL_KNOWN = "Already known"
 ERR_SKILL_UP_SI = "Your skill in %s has increased to %d."
 SIDE, LEVELOFPLAYER = "Alliance", 20
+RACE, CLASS = "Human", "WARRIOR"
+function UnitRace() return RACE, RACE end
+function UnitClass() return CLASS, CLASS end
+MOUNTS, REPS = {}, {}   -- zaklęcia wierzchowców; { frakcja, nastawienie }
+function GetNumCompanions() return #MOUNTS end
+function GetCompanionInfo(_, i) return i, "Mount", MOUNTS[i] end
+function GetNumFactions() return #REPS end
+function GetFactionInfo(i) return REPS[i][1], "", REPS[i][2] end
 function UnitFactionGroup() return SIDE end
 function UnitLevel() return LEVELOFPLAYER end
 ERR_LEARN_RECIPE_S = "You have learned how to create a new item: %s."

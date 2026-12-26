@@ -19,7 +19,7 @@ local RIGHT_X, RIGHT_W = 572, 400
 local LIST_Y = -114
 local SRC_Y = -196
 -- pierwszy wiersz kategorii: pod przełącznikiem widoku
-local PROF_Y = -96
+local PROF_Y = -120
 -- miejsce na tekst w wierszach (ikona z lewej, znacznik „znana" i poziom z prawej)
 local ROW_NAME_W = MID_W - 24 - 26 - 50
 local SRC_TEXT_W = RIGHT_W - 24 - 26 - 6
@@ -27,10 +27,10 @@ local DETAIL_NAME_W = RIGHT_W - 48 - 6
 local ITEM_TEXT_W = RIGHT_W - 10 - 24 - 6
 local WHEEL_ROWS = 3
 local DEFAULT_ICON = NR.DEFAULT_ICON
--- te same cztery przyciski filtrów w zakładce „Zbieranie"
-local GATHER_FILTERS = { all = "all", known = "points", unknown = "can", avail = "hard" }
 local ALL_ICON = "Interface\\Icons\\INV_Misc_Map_01"
 local KNOWN_ICON = "Interface\\RAIDFRAME\\ReadyCheck-Ready"
+-- zakładki, których treść pochodzi z osobnego modułu
+local PANELS = { gather = NR.Gather, train = NR.Train }
 
 -- ---------------------------------------------------------------------------
 -- drobne widżety
@@ -233,9 +233,9 @@ function GUI:Create()
 
   -- przełącznik widoku: „Moje profesje" (to, co gracz ma w grze) / „Wszystkie"
   self.modeButtons = {}
-  for i, key in ipairs({ "mine", "all", "gather" }) do
-    local b = MakeTextButton(f, i == 3 and LEFT_W or 88, 20)
-    b:SetPoint("TOPLEFT", LEFT_X + (i % 3 == 2 and 92 or 0), i == 3 and -68 or -44)
+  for i, key in ipairs({ "mine", "all", "gather", "train" }) do
+    local b = MakeTextButton(f, i > 2 and LEFT_W or 88, 20)
+    b:SetPoint("TOPLEFT", LEFT_X + (i == 2 and 92 or 0), i > 2 and -68 - (i - 3) * 24 or -44)
     b.modeKey = key
     b:SetScript("OnClick", function(self) GUI:SetMode(self.modeKey) end)
     self.modeButtons[i] = b
@@ -256,14 +256,21 @@ function GUI:Create()
     self.profButtons[i] = b
   end
 
+  -- kategorie zakładek z własną treścią („Zbieranie", „Nauka")
   self.catButtons = {}
-  for i, c in ipairs(NR.Gather.cats) do
-    local b = MakeCategoryRow(f, i)
-    b.icon:SetTexture(c.icon)
-    b.cat = c.key
-    b:SetScript("OnClick", function(self) GUI:SelectCategory(self.cat) end)
-    b:Hide()
-    self.catButtons[i] = b
+  for mode, panel in pairs(PANELS) do
+    local step = #panel.cats > 14 and 22 or 24
+    self.catButtons[mode] = { step = step }
+    for i, c in ipairs(panel.cats) do
+      local b = MakeCategoryRow(f, i)
+      b:SetHeight(step)
+      b:ClearAllPoints()
+      b:SetPoint("TOPLEFT", LEFT_X, PROF_Y - (i - 1) * step)
+      b.cat = c.key
+      b:SetScript("OnClick", function(self) GUI:SelectCategory(self.cat) end)
+      b:Hide()
+      self.catButtons[mode][i] = b
+    end
   end
 
   self.dbInfo = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -307,8 +314,9 @@ function GUI:Create()
     b:SetPoint("TOPLEFT", MID_X + (i - 1) * 84, -68)
     b.filterKey = key
     b:SetScript("OnClick", function(self)
-      if GUI:Mode() == "gather" then
-        NR.db.gatherFilter = GATHER_FILTERS[self.filterKey]
+      local panel = GUI:Panel()
+      if panel then
+        NR.db[panel.filterDB] = panel.filters[self.filterKey]
       else
         NR.db.filter = self.filterKey
       end
@@ -453,17 +461,21 @@ end
 -- ---------------------------------------------------------------------------
 
 -- Widok: "mine" (tylko wykryte profesje gracza), "all" (pełna baza) albo
--- "gather" (zbieranie i zamki, treść z Gather.lua).
+-- zakładka z własną treścią: "gather" (Gather.lua) i "train" (Train.lua).
 function GUI:Mode()
   local m = NR.db and NR.db.mode
-  if m ~= "all" and m ~= "gather" then m = "mine" end
+  if m ~= "all" and not PANELS[m] then m = "mine" end
   return m
 end
 
+function GUI:Panel() return PANELS[self:Mode()] end
+
 function GUI:SetMode(mode)
   if not self.frame then return end
-  if mode ~= "all" and mode ~= "gather" then mode = "mine" end
+  local panel = PANELS[mode]
+  if mode ~= "all" and not panel then mode = "mine" end
   if NR.db then NR.db.mode = mode end
+  if panel then self.cat, self.entryKey = NR.db[panel.catDB] or panel.default, nil end
   -- w widoku „moje" profesja spoza wykrytych nie ma sensu
   if mode == "mine" and self.prof and self.prof ~= 0 and not NR:HasProfession(self.prof) then
     self.prof = 0
@@ -505,7 +517,7 @@ function GUI:UpdateEmptyHint()
     hint:Hide()
     return
   end
-  if self:Mode() == "gather" then
+  if self:Panel() then
     hint:SetText(NR:T(self.searchText == "" and "ga_empty" or "ga_no_match"))
   elseif self:Mode() == "mine" and #NR:MyProfs() == 0 then
     hint:SetText(NR:T("no_profs"))
@@ -524,36 +536,39 @@ function GUI:UpdateLabels()
   self.sortBtn.label:SetText(NR:T((NR.db.sort == "name") and "sort_name" or "sort_skill"))
 
   local mode = self:Mode()
-  local gather = mode == "gather"
+  local panel = self:Panel()
   for _, b in ipairs(self.filterButtons) do
-    local key = gather and GATHER_FILTERS[b.filterKey] or b.filterKey
-    b.label:SetText(NR:T((gather and "ga_filter_" or "filter_") .. key))
-    SetButtonActive(b, key == ((gather and NR.db.gatherFilter or not gather and NR.db.filter) or "all"))
+    local key = panel and panel.filters[b.filterKey] or b.filterKey
+    b.label:SetText(NR:T((panel and panel.prefix or "") .. "filter_" .. key))
+    SetButtonActive(b, key == (NR.db[panel and panel.filterDB or "filter"] or "all"))
   end
 
   if self.modeButtons then
     self.modeButtons[1].label:SetText(NR:T("mode_mine"))
     self.modeButtons[2].label:SetText(NR:T("mode_all"))
     self.modeButtons[3].label:SetText(NR:T("mode_gather"))
+    self.modeButtons[4].label:SetText(NR:T("mode_train"))
     for _, b in ipairs(self.modeButtons) do
       SetButtonActive(b, b.modeKey == mode)
     end
   end
 
-  for i, b in ipairs(self.catButtons) do
-    if gather then
-      local rank, _, cap = NR.Gather:Skill(b.cat)
-      b.name:SetText(NR:T("ga_" .. b.cat))
-      b.count:SetText(rank and rank .. "/" .. (cap or "?") or "-")
-      if b.cat == self.cat then b.sel:Show() else b.sel:Hide() end
-      b:Show()
-    else
-      b:Hide()
+  for key, buttons in pairs(self.catButtons) do
+    for _, b in ipairs(buttons) do
+      if key == mode then
+        b.icon:SetTexture(panel:CatIcon(b.cat))
+        b.name:SetText(panel:CatName(b.cat))
+        b.count:SetText(panel:CatCount(b.cat))
+        if b.cat == self.cat then b.sel:Show() else b.sel:Hide() end
+        b:Show()
+      else
+        b:Hide()
+      end
     end
   end
-  if gather then
+  if panel then
     for _, b in ipairs(self.profButtons) do b:Hide() end
-    self:UpdateGatherLabels()
+    self:UpdatePanelLabels(panel)
     return
   end
 
@@ -634,26 +649,28 @@ function GUI:UpdateLabels()
   if self.selected then self:RefreshDetails() end
 end
 
-function GUI:UpdateGatherLabels()
-  local text, warning = NR.Gather:Summary(self.cat)
-  NR:FitText(self.npcLabel, text, MID_W - 124, 40)
-  if self.cat == "smelt" then
+function GUI:UpdatePanelLabels(panel)
+  local text, warning = panel:Summary(self.cat)
+  local map = panel == NR.Gather and self.cat ~= "smelt"
+  NR:FitText(self.npcLabel, text, map and MID_W - 124 or MID_W, map and 40 or 60)
+  if not map then
     self.npcClear:Hide()
   else
     self.npcClear.label:SetText(NR:T("ga_on_map"))
     self.npcClear:Show()
   end
-  self.gatherWarning = warning
-  self.dbInfo:SetPoint("TOPLEFT", LEFT_X, PROF_Y - #self.catButtons * 24 - 14)
-  self.dbInfo:SetText(NR:T("ga_legend"))
-  self.srcHint:SetText(NR:T("ga_click"))
+  self.panelNote = warning
+  local buttons = self.catButtons[self:Mode()]
+  self.dbInfo:SetPoint("TOPLEFT", LEFT_X, PROF_Y - #buttons * buttons.step - 12)
+  self.dbInfo:SetText(NR:T(panel.prefix .. "legend"))
+  self.srcHint:SetText(NR:T(panel.prefix .. "click"))
   self:UpdateStatus()
 end
 
 function GUI:UpdateStatus()
   if not self.status then return end
-  if self:Mode() == "gather" then
-    self.status:SetText(self.gatherWarning or NR:T("ga_status", #(self.list or {})))
+  if self:Panel() then
+    self.status:SetText(self.panelNote or NR:T("ga_status", #(self.list or {})))
     return
   end
   self.status:SetText(format(NR:T("status"),
@@ -665,8 +682,9 @@ end
 -- ---------------------------------------------------------------------------
 
 function GUI:BuildList()
-  if self:Mode() == "gather" then
-    self.list = NR.Gather:List(self.cat, NR.db.gatherFilter or "all",
+  local panel = self:Panel()
+  if panel then
+    self.list = panel:List(self.cat, NR.db[panel.filterDB] or "all",
       NR:Normalize(self.searchText or ""), NR.db.sort == "name")
     return
   end
@@ -797,7 +815,7 @@ function GUI:UpdateRows()
     row.entry = nil
     if type(sid) == "table" then
       row.sid, row.entry = nil, sid
-      NR.Gather:FillRow(row, sid)
+      self:Panel():FillRow(row, sid)
       if sid.key == self.entryKey then row.sel:Show() else row.sel:Hide() end
       row:Show()
     elseif sid then
@@ -1085,7 +1103,7 @@ function GUI:UpdateSourceRows()
       NR:FitText(row.text, s.text, SRC_TEXT_W, 62)
       local c = s.color or { 1, 1, 1 }
       row.text:SetTextColor(c[1], c[2], c[3])
-      if s.spot or s.layer or s.go then row.hl:Show() else row.hl:Hide() end
+      if s.spot or s.layer or s.go or s.npc then row.hl:Show() else row.hl:Hide() end
       row:Show()
     else
       row.src = nil
@@ -1096,17 +1114,18 @@ function GUI:UpdateSourceRows()
   FauxScrollFrame_Update(self.srcScroll, #srcs, NSRC, ROW_H)
 end
 
--- Prawy panel zakładki „Zbieranie".
+-- Prawy panel zakładek „Zbieranie" i „Nauka".
 function GUI:RefreshEntry()
-  local e = self.entryKey and NR.Gather.byKey and NR.Gather.byKey[self.entryKey]
-  if e and e.cat ~= self.cat then e = nil end
-  if self.sourcesFor ~= (e and e.key or "gather") then
-    self.sourcesFor = e and e.key or "gather"
+  local panel = self:Panel()
+  local e = self.entryKey and panel.byKey and panel.byKey[self.entryKey]
+  if e and panel == NR.Gather and e.cat ~= self.cat then e = nil end
+  if self.sourcesFor ~= (e and e.key or panel.prefix) then
+    self.sourcesFor = e and e.key or panel.prefix
     FauxScrollFrame_SetOffset(self.srcScroll, 0)
     if self.srcScrollBar then self.srcScrollBar:SetValue(0) end
   end
-  local d = e and NR.Gather:Details(e) or {
-    name = NR:T("ga_" .. self.cat), sub = NR:T("ga_select"), color = { 0.75, 0.75, 0.75 },
+  local d = e and panel:Details(e) or {
+    name = panel:CatName(self.cat), icon = panel:CatIcon(self.cat), sub = NR:T("ga_select"), color = { 0.75, 0.75, 0.75 },
     info1 = "", info2 = "", info3 = "", sources = {},
   }
   self.detailIcon:SetTexture(d.icon or DEFAULT_ICON)
@@ -1118,7 +1137,7 @@ function GUI:RefreshEntry()
   self.info2:SetText(d.info2)
   self.info3:SetText(d.info3)
   self:ShowItem(d.item)
-  self.srcHeader:SetText(e and NR:T("ga_details") or "")
+  self.srcHeader:SetText(e and NR:T(panel.prefix .. "details") or "")
   self.sources = d.sources
   self:UpdateSourceRows()
 end
@@ -1144,7 +1163,7 @@ end
 
 function GUI:RefreshDetails()
   if not self.frame then return end
-  if self:Mode() == "gather" then
+  if self:Panel() then
     self:RefreshEntry()
     return
   end
@@ -1257,10 +1276,13 @@ function GUI:SourceClicked(src)
   if src.layer then
     NR.Gather:ShowOnMap(src.layer, src.wid)
     return
-  elseif src.go then
-    self:ShowGather(src.go.cat, src.go.key)
+  elseif src.npc then
+    NR.Train:ShowNPC(src)
     return
-  elseif not src.spot and self:Mode() == "gather" and not src.sid then
+  elseif src.go then
+    if self:Mode() == "gather" then self:ShowGather(src.go.cat, src.go.key) else self:SelectEntry(src.go.key) end
+    return
+  elseif not src.spot and self:Panel() and not src.sid then
     return
   end
   if not src.spot then
@@ -1270,6 +1292,7 @@ function GUI:SourceClicked(src)
   if NR.Map then
     self.frame:Hide()
     NR.layer = nil   -- piny zbierania zasłaniałyby wskazanego NPC
+    NR.focus = nil
     NR.Map:ShowArea(src.spot.a, src.spot.v, src.sid or self.selected)
   end
 end
@@ -1299,11 +1322,12 @@ function GUI:SelectProfession(pi)
   end
 end
 
--- Kategoria zakładki „Zbieranie".
+-- Kategoria zakładki „Zbieranie" albo „Nauka".
 function GUI:SelectCategory(cat)
-  if not self.frame then return end
+  local panel = self:Panel()
+  if not self.frame or not panel then return end
   self.cat = cat
-  NR.db.gatherCat = cat
+  NR.db[panel.catDB] = cat
   self.entryKey = nil
   self:UpdateLabels()
   self:ResetListScroll()
@@ -1318,9 +1342,11 @@ function GUI:SelectEntry(key)
 end
 
 -- Otwiera okno na zakładce „Zbieranie", opcjonalnie z wybraną pozycją.
-function GUI:ShowGather(cat, key)
+function GUI:ShowGather(cat, key) self:ShowPanel("gather", cat, key) end
+
+function GUI:ShowPanel(mode, cat, key)
   if not self.frame then return end
-  if self:Mode() ~= "gather" then self:SetMode("gather") end
+  if self:Mode() ~= mode then self:SetMode(mode) end
   if cat and cat ~= self.cat then self:SelectCategory(cat) end
   if key then
     self.searchText = ""
@@ -1337,7 +1363,7 @@ function GUI:ShowGather(cat, key)
     end
     if at or pass == 2 then break end
     -- pozycja poza filtrem: pokazujemy pełną listę
-    NR.db.gatherFilter = "all"
+    NR.db[PANELS[mode].filterDB] = "all"
     self:UpdateLabels()
     self:RefreshList()
   end
@@ -1376,7 +1402,7 @@ function GUI:Show()
   if NR.RescanIfEmpty then NR:RescanIfEmpty() end
   self:UpdateLabels()
   self:RefreshList()
-  if self.selected or self:Mode() == "gather" then self:RefreshDetails() end
+  if self.selected or self:Panel() then self:RefreshDetails() end
 end
 
 function GUI:Hide()
@@ -1432,7 +1458,8 @@ function GUI:Init()
   if not (D and NR.idx) then return end
   self.inited = true
   self.prof = NR.db.prof or 0
-  self.cat = NR.db.gatherCat or "herb"
+  local panel = self:Panel()
+  if panel then self.cat = NR.db[panel.catDB] or panel.default end
   self.searchText = ""
   self.list = {}
   self.sources = {}

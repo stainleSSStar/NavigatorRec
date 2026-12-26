@@ -36,7 +36,8 @@ odkryć oraz współrzędnych. Powstał z poniższych źródeł.
 
 - Katalog `data/sql/base/db_world` repozytorium `azerothcore-wotlk`, commit
   `be0162e7b6a63c146aa27840fe8d24d1eb201dc2`: `gameobject(_template)`, `creature(_template)`,
-  `item_template` oraz tabele `*_loot_template` (`GatherData.lua`).
+  `item_template` oraz tabele `*_loot_template` (`GatherData.lua`); `trainer(_spell)`,
+  `creature_default_trainer`, `npc_vendor`, `conditions`, `game_event(_creature)` (`TrainData.lua`).
 - Reguły zdobywania punktów: `Player::UpdateGatherSkill`, `Spell::CanOpenLock`,
   `Spell::EffectSkinning`.
 
@@ -46,7 +47,8 @@ odkryć oraz współrzędnych. Powstał z poniższych źródeł.
 - Użyte pliki: `WorldMapArea.dbc`, `DungeonMap.dbc`, `AreaTable.dbc`
   (prostokąty obszarów, piętra instancji, nazwy obszarów) oraz
   `SkillLineAbility.dbc` (kolejność receptur w linkach profesji, `Links.lua`),
-  `Lock.dbc`, `Spell.dbc` i `FactionTemplate.dbc` (`GatherData.lua`).
+  `Lock.dbc`, `Spell.dbc` i `FactionTemplate.dbc` (`GatherData.lua`, `TrainData.lua`) oraz
+  `ItemExtendedCost.dbc` (`TrainData.lua`).
 - **Uwaga:** w repozytorium nie ma pliku licencji — w katalogu głównym są tylko
   `DBFilesClient/` i `README.md`, a samo README nie wspomina o licencji ani o
   prawach autorskich. Są to pliki danych wyekstrahowane z klienta gry 3.3.5a.

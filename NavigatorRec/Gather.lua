@@ -23,6 +23,10 @@ Gather.cats = {
   { key = "skin", icon = ICONS .. "INV_Misc_Pelt_Wolf_01" },
   { key = "lock", kind = LOCK, icon = ICONS .. "Spell_Nature_MoonKey" },
 }
+-- opis zakładki dla GUI.lua; filtry korzystają z tych samych czterech przycisków co receptury
+Gather.filters = { all = "all", known = "points", unknown = "can", avail = "hard" }
+Gather.prefix, Gather.filterDB, Gather.catDB, Gather.default = "ga_", "gatherFilter", "gatherCat", "herb"
+
 local CAT = {}
 for _, c in ipairs(Gather.cats) do CAT[c.key] = c end
 
@@ -32,6 +36,9 @@ local SKILL_NAMES = {
   herb = { "Herbalism", "Kräuterkunde", "Herboristerie", "Herboristería", "Травничество" },
   skin = { "Skinning", "Kürschnerei", "Dépeçage", "Desuello", "Снятие шкур" },
   lock = { "Lockpicking", "Schlossknacken", "Crochetage", "Forzar cerraduras", "Взлом замков" },
+  -- tylko dla zakładki „Nauka" (Train.lua)
+  fish = { "Fishing", "Angeln", "Pêche", "Pesca", "Рыбная ловля" },
+  ride = { "Riding", "Reiten", "Monte", "Equitación", "Верховая езда" },
 }
 
 -- ---------------------------------------------------------------------------
@@ -228,6 +235,13 @@ function Gather:Entries(cat)
     add("smelt", { key = "s" .. sid, sid = sid, req = r.s or not r.b and r.y or 1, item = r.c })
   end
   return entries[cat]
+end
+
+function Gather:CatName(cat) return NR:T("ga_" .. cat) end
+function Gather:CatIcon(cat) return CAT[cat].icon end
+function Gather:CatCount(cat)
+  local rank, _, cap = self:Skill(cat)
+  return rank and rank .. "/" .. (cap or "?") or "-"
 end
 
 function Gather:Name(e)

@@ -347,7 +347,7 @@ case("gathering", function()
   -- okno
   GUI:ShowGather("mine")
   check("tab opens", GUI:Mode() == "gather" and GUI.rows[1].entry and GUI.rows[1].name.text == "Tin Vein")
-  check("profession rows are hidden", not GUI.profButtons[1]:IsShown() and GUI.catButtons[2]:IsShown())
+  check("profession rows are hidden", not GUI.profButtons[1]:IsShown() and GUI.catButtons.gather[2]:IsShown() and not GUI.catButtons.train[2]:IsShown())
   GUI.rows[1].scripts.OnClick(GUI.rows[1])
   check("details are filled", GUI.detailName.text == "Tin Vein" and #GUI.sources > 5)
   local zone
@@ -389,7 +389,7 @@ case("gathering", function()
 
   -- powrót do receptur
   GUI:SetMode("all")
-  check("recipes are back", GUI.rows[1].sid and not GUI.rows[1].entry and GUI.profButtons[1]:IsShown() and not GUI.catButtons[1]:IsShown())
+  check("recipes are back", GUI.rows[1].sid and not GUI.rows[1].entry and GUI.profButtons[1]:IsShown() and not GUI.catButtons.gather[1]:IsShown())
   GUI:ShowGather("herb")
   GUI:ShowRecipe(2330)
   check("recipe link leaves the tab", GUI:Mode() ~= "gather" and GUI.selected == 2330)
@@ -411,6 +411,212 @@ case("gathering", function()
   SKILLS = saved
   GUI:SetMode("mine")
   WorldMapFrame.shown = false
+end)
+
+case("training", function()
+  local TR, GUI = NR.Train, NR.GUI
+  local T = NavigatorRec_Train
+  local saved, savedKnown = SKILLS, IsSpellKnown
+  local RIDES = {}
+  function IsSpellKnown(id) return RIDES[id] or false end
+  local function player(level, skills, side, race, class)
+    LEVELOFPLAYER, SIDE, RACE, CLASS = level, side or "Alliance", race or "Human", class or "WARRIOR"
+    SKILLS = { { header = "Professions", open = true } }
+    for _, s in ipairs(skills or {}) do table.insert(SKILLS[1], s) end
+    NR.gatherSkills, NR.skills, NR.skillMax, NR.myProfs, NR.knownSpells = nil, nil, nil, nil, nil
+    NR.scanInfo, NR.spellTabNames = nil, nil
+    NR:ScanSkills()
+  end
+  local function state(key) return (TR:State(TR.byKey[key])) end
+  local function text(srcs)
+    local t = {}
+    for _, s in ipairs(srcs) do t[#t + 1] = s.text end
+    return table.concat(t, "\n")
+  end
+  NR:SlashCommand("lang pl")
+  TR:Entries()
+
+  -- każda profesja ma sześć progów, każdy próg ma trenerów obu stron
+  local profs = 0
+  for key, ranks in pairs(T.R) do
+    profs = profs + 1
+    check("ranks of " .. key, #ranks == (key == "ride" and 5 or 6))
+    for r, d in ipairs(ranks) do
+      local a, h = 0, 0
+      for _, id in ipairs(d.t) do
+        if T.N[id].f ~= 2 then a = a + 1 end
+        if T.N[id].f ~= 1 then h = h + 1 end
+      end
+      check("trainers " .. key .. r, a > 0 and h > 0 and d.m > 0 and d.s > 0)
+      local prev = ranks[r - 1]
+      if prev and not (key == "ride" and r == 5) then
+        check("order " .. key .. r, d.q > prev.q and (d.m >= prev.m or key == "fa") and (d.l >= prev.l))
+        if key ~= "ride" then check("skill " .. key .. r, d.q == (r - 1) * 75 - 25) end
+      end
+    end
+  end
+  check("all professions", profs == 15)
+  for id, n in pairs(T.N) do
+    for _, s in ipairs(n.sp) do
+      check("npc spot " .. id, NR.Data.A[s.a] and (not s.x or s.x >= 0 and s.x <= 100 and s.y >= 0 and s.y <= 100))
+    end
+  end
+
+  -- First Aid 225 -> 300: poziom 35, skill 200
+  player(34, { { "First Aid", 200, 225 }, { "Mining", 210, 225 } })
+  check("first aid level", state("fa4") == 4)
+  player(35, { { "First Aid", 199, 225 }, { "Mining", 210, 225 } })
+  check("first aid skill", state("fa4") == 3 and state("fa3") == 1 and state("fa5") == 5)
+  player(35, { { "First Aid", 200, 225 }, { "Mining", 210, 225 } })
+  check("first aid now", state("fa4") == 2 and #select(2, TR:State(TR.byKey.fa4)) == 0)
+  local d = TR:Details(TR.byKey.fa4)
+  check("first aid details", d.info1:find("35", 1, true) and d.info1:find("200", 1, true)
+    and d.info3:find("225", 1, true) and d.info3:find("300", 1, true))
+  check("first aid name", TR:Name(TR.byKey.fa4) == "First Aid: Artisan, 225 -> 300")
+  -- Artisan Mining: poziom 25
+  check("artisan mining", state("mine24") == 2 and T.R.mine[4].l == 25 and T.R.mine[5].l == 40 and T.R.mine[6].l == 55)
+  player(24, { { "Mining", 210, 225 } })
+  check("artisan mining too early", state("mine24") == 4)
+  check("mine only", #TR:List("mine", "all", "", false) == 11 and #TR:List("mine", "now", "", false) == 1)
+  check("all sorted by level", (function()
+    local list = TR:List("all", "all", "", false)
+    for i = 2, #list do if list[i].d.l < list[i - 1].d.l then return false end end
+    return #list == 14 * 6 + 5
+  end)())
+  check("search by rank", #TR:List("all", "all", "artisan", false) == 15)
+
+  -- trzecia główna profesja
+  player(30, { { "Mining", 80, 150 }, { "Herbalism", 80, 150 } })
+  check("no slot", state("alch1") == 7 and state("skin1") == 7 and state("fish1") == 2 and state("herb3") == 3)
+  player(30, { { "Mining", 80, 150 } })
+  check("free slot", state("alch1") == 2 and state("skin1") == 2)
+  -- profesja znana, ale jej poziom nie
+  NR.myProfs[1] = true NR.skills[1] = nil
+  check("unknown level", state("alch2") == 0)
+
+  -- Riding: z listy umiejętności, z zaklęcia, bez niczego
+  for _, v in ipairs({ { 19, 0, 4 }, { 20, 0, 2 }, { 39, 75, 1, 4 }, { 40, 75, 1, 2 }, { 60, 150, 1, 1, 2 },
+    { 70, 225, 1, 1, 1, 2, 4 }, { 77, 225, 1, 1, 1, 2, 2 }, { 80, 300, 1, 1, 1, 1, 2 }, { 80, 0, 2, 5, 5, 5, 5 } }) do
+    player(v[1], v[2] > 0 and { { "Riding", v[2], v[2] } } or {})
+    for i = 3, #v do check("riding " .. v[1] .. "/" .. v[2] .. " rank " .. i - 2, state("ride" .. i - 2) == v[i]) end
+  end
+  player(80, {})
+  RIDES = { [34091] = true, [54197] = true }
+  check("riding from spells", state("ride1") == 1 and state("ride4") == 1 and state("ride5") == 1)
+  RIDES = {}
+
+  -- trenerzy: własna frakcja, klik prowadzi na mapę z jednym wyróżnionym pinem
+  for _, v in ipairs({ { "Alliance", "Randal Hunter", "Kildar" }, { "Horde", "Kildar", "Randal Hunter" } }) do
+    player(20, {}, v[1], v[1] == "Horde" and "Orc" or "Human")
+    local t = text(TR:Details(TR.byKey.ride1).sources)
+    check("trainers for " .. v[1], t:find(v[2], 1, true) and not t:find(v[3], 1, true))
+  end
+  player(20, {}, "Alliance", "Human", "PALADIN")
+  check("paladin hint", text(TR:Details(TR.byKey.ride1).sources):find("paladyn", 1, true))
+  GUI:ShowPanel("train", "ride", "ride1")
+  check("tab opens", GUI:Mode() == "train" and GUI.detailName.text == "Riding: Apprentice (75)" and #GUI.sources > 5)
+  check("columns", GUI.catButtons.train[1]:IsShown() and not GUI.catButtons.gather[1]:IsShown() and not GUI.profButtons[1]:IsShown())
+  local src
+  for _, s in ipairs(GUI.sources) do if s.npc and s.text:find("Randal") then src = s end end
+  local function focused()
+    local n, pin = 0
+    for _, f in ipairs(FRAMES) do if f.focus and f.shown then n, pin = n + 1, f end end
+    return n, pin
+  end
+  GUI:SourceClicked(src) TICK(2)
+  local n, pin = focused()
+  check("trainer pin", MAPID == 30 and n == 1 and pin.npcID == 4732)
+  pin.scripts.OnEnter(pin)
+  pin.scripts.OnClick(pin, "LeftButton")
+  check("pin opens details", GUI:Mode() == "train" and GUI.entryKey == "ride1")
+  pin.scripts.OnClick(pin, "RightButton")
+  check("pin removed", focused() == 0 and NR.focus == nil)
+  -- krok na liście progów wybiera pozycję, bez zmiany kategorii
+  GUI:ShowPanel("train", "mine") GUI:SelectEntry("ride1")
+  for _, s in ipairs(GUI.sources) do if s.go and s.go.key == "ride2" then src = s end end
+  GUI:SourceClicked(src)
+  check("step click", GUI.entryKey == "ride2" and GUI.cat == "mine" and GUI.detailName.text == "Riding: Journeyman (150)")
+
+  -- wierzchowce: tylko dla tej postaci, z ceną, reputacją i sprzedawcą
+  local function mount(id) for _, e in ipairs(TR:List("mount", "all", "", false)) do if e.item == id then return e end end end
+  player(20, { { "Riding", 75, 75 } })
+  check("own race mount", mount(5656).state == 2 and mount(5872).state == 6 and mount(5668) == nil)
+  check("vendor row", text(TR:Details(mount(5656)).sources):find("Katie Hunter", 1, true))
+  check("faster mount", mount(18777).state == 3 and mount(47179) == nil and mount(40775) == nil)
+  REPS = { { "Ironforge", 8 } }
+  check("exalted elsewhere", mount(5872).state == 2)
+  REPS = {}
+  MOUNTS = { 458 }
+  check("owned mount", mount(5656).state == 1 and #TR:List("mount", "known", "", false) == 1)
+  MOUNTS = {}
+  check("race-only mounts", mount(46752) and not mount(46758) and mount(46762) and not mount(46748))
+  player(80, { { "Riding", 300, 300 } }, "Horde", "Orc", "DEATHKNIGHT")
+  check("horde death knight", mount(40775) and mount(5668) and not mount(5656) and mount(44690).state == 2)
+  check("no riding letter for dk", not text(TR:Details(TR.byKey.ride1).sources):find("list z zadaniem", 1, true))
+  local seen = {}
+  for _, v in ipairs(T.V) do
+    check("mount " .. v.i, not seen[v.i] and v.s and T.I[v.i] and (v.m or v.c) and #v.v > 0 and (v.q >= 75 and v.l >= 20))
+    seen[v.i] = true
+    if v.g then check("faction " .. v.g, NR.Data.F[v.g]) end
+  end
+
+  -- cały interfejs dla różnych postaci, w obu językach; żaden tekst nie jest kluczem
+  local rows = 0
+  for _, lang in ipairs({ "en", "pl" }) do
+    NR:SlashCommand("lang " .. lang)
+    for _, p in ipairs({ { 1, {} }, { 45, { { "First Aid", 225, 225 }, { "Mining", 200, 225 }, { "Fishing", 1, 75 }, { "Riding", 75, 75 } } },
+      { 80, { { "Alchemy", 450, 450 }, { "Skinning", 375, 375 }, { "Riding", 300, 300 } }, "Horde", "Troll", "DRUID" } }) do
+      player(p[1], p[2], p[3], p[4], p[5])
+      for _, c in ipairs(TR.cats) do
+        for _, f in ipairs({ "all", "now", "later", "known" }) do
+          NR.db.trainFilter = f
+          GUI:ShowPanel("train", c.key)
+          for _, t in ipairs({ GUI.npcLabel.text, GUI.status.text, GUI.dbInfo.text, GUI.detailSub.text }) do
+            check("text " .. t, not t:find("tr_") and not t:find("%%[ds]"))
+          end
+          for _, e in ipairs(GUI.list) do
+            GUI:SelectEntry(e.key)
+            rows = rows + 1
+            for _, t in ipairs({ GUI.detailName.text, GUI.detailSub.text, GUI.info1.text, GUI.info2.text, GUI.info3.text, text(GUI.sources) }) do
+              if t:find("tr_") or t:find("%%[ds]") or t:find("%f[%a]nil%f[%A]") then check("text " .. t, false) end
+            end
+          end
+        end
+      end
+    end
+  end
+  check("browsed", rows > 1000)
+  NR.db.trainFilter = "all"
+
+  -- polecenia
+  for cmd, cat in pairs({ riding = "ride", mounts = "mount", mining = "mine2", ["first aid"] = "fa", alchemy = "alch", fishing = "fish" }) do
+    NR:SlashCommand("train " .. cmd)
+    check("command " .. cmd, GUI:Mode() == "train" and GUI.cat == cat)
+  end
+  NR:SlashCommand("train nonsense") NR:SlashCommand("mode train") NR:SlashCommand("nauka")
+  GUI:ShowGather("herb") check("back to gathering", GUI:Mode() == "gather" and GUI.cat == "herb")
+  GUI:SetMode("train") check("category remembered", GUI.cat == "fish")
+
+  SKILLS, IsSpellKnown, SIDE, LEVELOFPLAYER, RACE, CLASS = saved, savedKnown, "Alliance", 20, "Human", "WARRIOR"
+  GUI:SetMode("mine")
+  WorldMapFrame.shown = false
+end)
+
+case("placeholder glyph", function()
+  check("57231 is gone", NR.Data.R[57231] == nil and NR.Data.R[56994].c == 42897)
+  -- zapisany wcześniej wpis niczego nie psuje
+  NR.knownRecipes = NR.knownRecipes or {}
+  NR.knownRecipes[57231] = true
+  NR:SaveKnown() NR:LoadKnown()
+  NR.GUI:ShowRecipe(57231) NR.GUI:ShowRecipe(56994)
+  NR:PrintScan()
+  local bare = 0
+  for _, r in pairs(NR.Data.R) do
+    local n = 0
+    for k in pairs(r) do if k ~= "p" and k ~= "c" then n = n + 1 end end
+    if n == 0 then bare = bare + 1 end
+  end
+  check("no other entry without any data", bare == 0)
 end)
 
 case("window", function()

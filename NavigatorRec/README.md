@@ -7,9 +7,9 @@ mapie.
 
 ## Co potrafi
 
-- **3568 receptur w 12 profesjach**: Alchemia (254), Kowalstwo (514), Gotowanie
+- **3567 receptur w 12 profesjach**: Alchemia (254), Kowalstwo (514), Gotowanie
   (174), Zaklinanie (299), Inżynieria (306), Pierwsza pomoc (17), Inskrypcja
-  (441), Jubilerstwo (558), Kuśnierstwo (539), Górnictwo (26), Krawiectwo (430),
+  (440), Jubilerstwo (558), Kuśnierstwo (539), Górnictwo (26), Krawiectwo (430),
   Runiczne kucie (10) — z wymaganym poziomem i progami trudności
   (żółty / zielony / szary).
 - **Źródła każdej receptury**: sprzedawcy (cena, koszt rozszerzony, reputacja),
@@ -90,6 +90,16 @@ mapie.
   - klik w strefę pokazuje punkty na mapie, a „Na mapie" całą listę naraz.
     Na mapie świata przycisk „Zbieranie" przełącza umiejętności (LPM) i wyłącza
     piny (PPM). Przy ponad 350 punktach piny są równomiernie przerzedzane;
+- **Zakładka „Nauka: profesje i Riding"** — kiedy można zrobić następny krok:
+  - wszystkie progi 14 profesji (0-75, 75-150, … 375-450), także Herbalism,
+    Skinning, First Aid, Cooking i Fishing: poziom postaci, wymagany skill, cena
+    i trenerzy własnej frakcji. Lista jest ułożona według poziomu postaci;
+  - Riding: cztery stopnie i Cold Weather Flying, z tańszymi sposobami dla
+    paladyna, czarnoksiężnika i druida;
+  - 177 wierzchowców od sprzedawców: wymagany Riding, poziom, cena (także
+    w żetonach), reputacja i miejsce. Widać tylko te, które ta postać może kupić;
+  - filtry „Teraz", „Później" i „Znane", a stopka mówi, czego brakuje do
+    następnego progu. Klik w trenera albo sprzedawcę pokazuje go na mapie;
 - **Znane receptury z kilku niezależnych źródeł**:
   - **link profesji** (`trade:`), który klient podaje dla każdej profesji
     w książce zaklęć — zawiera pełną listę znanych receptur, więc działa bez
@@ -143,7 +153,7 @@ mapie.
 
 ## Instalacja
 
-1. Rozpakuj `NavigatorRec-1.3.0.zip` do katalogu `Interface/AddOns/` klienta —
+1. Rozpakuj `NavigatorRec-1.4.0.zip` do katalogu `Interface/AddOns/` klienta —
    ma powstać `Interface/AddOns/NavigatorRec/` z plikiem `NavigatorRec.toc`.
 2. Uruchom grę i wpisz `/nr`.
    Po aktualizacji ze starszej wersji uruchom grę ponownie: `/reload` nie wczyta
@@ -161,6 +171,7 @@ mapie.
 | `/nr search <tekst>` | wyszukuje recepturę |
 | `/nr mode mine\|all` | przełącza widok: moje profesje / wszystkie |
 | `/nr gather [herb\|mine\|smelt\|skin\|lock] [map]` | zakładka „Zbieranie i zamki"; z `map` od razu na mapie |
+| `/nr train [riding\|mounts\|<profesja>]` | zakładka „Nauka", np. `/nr train first aid` |
 | `/nr scan` | skanuje książkę zaklęć i okno rzemiosła, wypisuje diagnostykę |
 | `/nr known [clear]` | liczba znanych receptur; `clear` czyści zapis tej postaci |
 | `/nr map all\|sel\|off` | tryb pinów: wszystkie / tylko wybranej receptury / wyłączone |
@@ -194,9 +205,9 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
 
 ## Jak to było sprawdzane
 
-Wersja 1.3.0: `python tests/run.py` (Lua 5.1, `pip install lupa`) — 763 kontrole,
+Wersja 1.4.0: `python tests/run.py` (Lua 5.1, `pip install lupa`) — 3651 kontroli,
 0 błędów. Atrapa API nie zastępuje
-gry: wersja 1.3.0 nie była uruchamiana w prawdziwym kliencie.
+gry: wersja 1.4.0 nie była uruchamiana w prawdziwym kliencie.
 
 Poniższe wyniki dotyczą wersji 1.1.3 i nie były powtarzane:
 
@@ -338,6 +349,13 @@ Poniższe wyniki dotyczą wersji 1.1.3 i nie były powtarzane:
   poziom +25 / +50 / +100). Serwer może mieć własne szanse. Liczby punktów to
   wszystkie możliwe miejsca, a nie to, co stoi w danej chwili. Punkty w lochach
   są tylko policzone, bez pinów.
+- Nauka: progi i ceny pochodzą z AzerothCore, a ceny są bez zniżki za reputację.
+  W pięciu miejscach baza podaje inny poziom postaci niż gra, więc są poprawione
+  ręcznie (`LEVELS` w `tools/build_train.py`): Mining 40 i 55, Herbalism 40 oraz
+  ostatnia ranga Blacksmithing i Jewelcrafting 65. Serwer może mieć własne
+  wymagania; rozstrzyga okno trenera.
+- Reputację u sprzedawcy wierzchowca addon odczytuje z panelu reputacji. Gdy
+  frakcji tam nie widać (zwinięta grupa), pokazuje ją jako brakującą.
 
 ## Regeneracja bazy
 
@@ -361,6 +379,13 @@ Zbieranie i zamki (`GatherData.lua`):
 
 ```bash
 python3 tools/build_gather.py \
+  --sql <db_world AzerothCore> --dbc <pliki .dbc> --maps <katalog na kafle terenu>
+```
+
+Progi profesji, Riding i wierzchowce (`TrainData.lua`):
+
+```bash
+python3 tools/build_train.py \
   --sql <db_world AzerothCore> --dbc <pliki .dbc> --maps <katalog na kafle terenu>
 ```
 
