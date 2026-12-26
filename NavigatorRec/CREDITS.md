@@ -36,7 +36,8 @@ odkryć oraz współrzędnych. Powstał z poniższych źródeł.
 
 - Repozytorium: <https://github.com/DreamCoreRev/EonsDBC>, gałąź `AzgathCore`
 - Użyte pliki: `WorldMapArea.dbc`, `DungeonMap.dbc`, `AreaTable.dbc`
-  (prostokąty obszarów, piętra instancji, nazwy obszarów).
+  (prostokąty obszarów, piętra instancji, nazwy obszarów) oraz
+  `SkillLineAbility.dbc` (kolejność receptur w linkach profesji, `Links.lua`).
 - **Uwaga:** w repozytorium nie ma pliku licencji — w katalogu głównym są tylko
   `DBFilesClient/` i `README.md`, a samo README nie wspomina o licencji ani o
   prawach autorskich. Są to pliki danych wyekstrahowane z klienta gry 3.3.5a.
@@ -51,6 +52,8 @@ odkryć oraz współrzędnych. Powstał z poniższych źródeł.
   przypisywania spawnów do stref (porównano kilkanaście wariantów reguły,
   m.in. „najmniejszy prostokąt”, „najgłębiej w prostokącie”, „najbliżej środka”
   i regułę „szczegółowości” ze stolicami).
+- Przykładowe linki profesji z ARL posłużyły do sprawdzenia kolejności bitów
+  w `Links.lua` (np. First Aid: 17 z 17 receptur).
 - Żadne dane z ARL nie trafiają do `Data.lua` ani do kodu addona — w bazie są
   wyłącznie wartości z TDB i DBC.
 

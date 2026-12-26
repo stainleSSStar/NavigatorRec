@@ -1,11 +1,12 @@
 ## Interface: 30300
 ## Title: NavigatorRec
 ## Notes: Wszystkie receptury 3.3.5a, sprzedawcy i trenerzy na mapie, wspolrzedne gracza.
-## Version: 1.2.0
+## Version: 1.2.1
 ## SavedVariables: NavigatorRecDB
 ## X-Category: Professions
 
 Data.lua
+Links.lua
 Locales.lua
 Core.lua
 Tooltip.lua

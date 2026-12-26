@@ -99,6 +99,64 @@ case("trade window", function()
   check("saved for this character", NavigatorRecDB.known["Tester-Icecrown"].r[2330])
 end)
 
+case("profession link", function()
+  local LINEN, HEAVY_LINEN, WOOL, HEAVY_WOOL, SILK, FROST = 3275, 3276, 3277, 3278, 7928, 45545
+  local function firstAid(bits, spell)
+    LINKS["First Aid"] = (spell or 3273) .. ":95:150:F00D1:" .. bits
+    FIRE("SPELLS_CHANGED") TICK(2)
+  end
+  local function count()
+    local n = 0
+    for _, sid in ipairs(NR.idx.profRecipes[6]) do if NR:IsKnown(sid) then n = n + 1 end end
+    return n
+  end
+  local stored = NavigatorRecDB.known["Tester-Icecrown"].r
+
+  -- błędny wpis z dawnej wersji i okno rzemiosła zamknięte przez cały test
+  TRADE = nil
+  NR:MarkKnown(FROST)
+  check("wrong entry is stored at first", stored[FROST])
+
+  firstAid("cAAAAA")
+  check("known bandages", NR:IsKnown(LINEN) and NR:IsKnown(HEAVY_LINEN) and NR:IsKnown(WOOL))
+  check("unknown bandages", not NR:IsKnown(HEAVY_WOOL) and not NR:IsKnown(SILK))
+  check("wrong entry is removed, also from the save", not NR:IsKnown(FROST) and not stored[FROST])
+  check("nothing else is marked", count() == 3)
+  check("saved", stored[WOOL] and NR:HasProfession(6))
+  check("rank comes from the link", NR.skills[6] == 95 and NR.skillMax[6] == 150)
+  check("other professions are untouched", NR:IsKnown(2330))
+
+  firstAid("8AAAAA")
+  check("a newly learned bandage", NR:IsKnown(HEAVY_WOOL) and count() == 4)
+  firstAid("EAAAoA", 3274)
+  check("death knight rows", NR:IsKnown(LINEN) and NR:IsKnown(HEAVY_LINEN) and NR:IsKnown(WOOL) and count() == 3)
+  firstAid("8bffAA", 45542)
+  check("complete list", count() == 17)
+
+  firstAid("AAAAAA")
+  check("an empty list proves nothing", count() == 17)
+  firstAid("cAAAAAA")
+  check("a list of another length is ignored", count() == 17)
+  CHAT = {}
+  NR:SlashCommand("scan")
+  check("and reported", table.concat(CHAT, " "):find("7 znakow zamiast 6", 1, true))
+
+  -- receptura tylko dla wybranych klas: brak bitu nic nie znaczy
+  local goggles
+  for _, id in ipairs(NavigatorRec_Links[5]) do if id < 0 then goggles = -id break end end
+  NR:MarkKnown(goggles)
+  local pi, res = NR:ReadTradeLink("trade:51306:450:450:F00D1:" .. ("/"):rep(1) .. ("A"):rep(53))
+  check("class recipe is kept", pi == 5 and res.known > 0 and NR:IsKnown(goggles))
+
+  for p, run in pairs(NavigatorRec_Links) do
+    local inRun, missing = {}, 0
+    for _, id in ipairs(run) do inRun[math.abs(id)] = true end
+    for _, sid in ipairs(NR.idx.profRecipes[p]) do if not inRun[sid] then missing = missing + 1 end end
+    check("every recipe has a bit: " .. p, missing == 0)
+  end
+  LINKS = {}
+end)
+
 case("someone else's window", function()
   trade({ name = "Alchemy", linked = true, { header = "Elixir", open = true, { 2329, "Elixir of Lion's Strength" } } })
   check("linked window is skipped", not NR:IsKnown(2329))

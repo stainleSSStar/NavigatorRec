@@ -76,6 +76,13 @@ mapie.
   bazą 12 profesji do swobodnego przeglądania i wyszukiwania. Przełącznik jest
   nad listą kategorii albo pod poleceniem `/nr mode mine|all`.
 - **Znane receptury z kilku niezależnych źródeł**:
+  - **link profesji** (`trade:`), który klient podaje dla każdej profesji
+    w książce zaklęć — zawiera pełną listę znanych receptur, więc działa bez
+    otwierania okna rzemiosła. Mówi też, czego postać nie zna, dlatego usuwa
+    błędne wpisy zapisane przez starsze wersje. Nie obejmuje Mining
+    i Runeforging (klient nie tworzy dla nich linków) — tu trzeba raz otworzyć
+    okno profesji. Lista o innej długości niż w 3.3.5a jest pomijana,
+    a `/nr scan` to zgłasza;
   - książka zaklęć — zakładki i linki (`GetNumSpellTabs` / `GetSpellTabInfo` /
     `GetSpellLink`, indeksy `offset+1 … offset+numSpells` dokładnie jak
     w `SpellBookFrame.lua` 3.3.5a). Nazw zaklęć nie porównujemy z nazwami
@@ -85,7 +92,7 @@ mapie.
   - **okno rzemiosła** (`GetTradeSkillRecipeLink`, `GetTradeSkillItemLink`,
     nazwa wiersza) — w stockowym kliencie 3.3.5a pokazuje wyłącznie receptury,
     które gracz ma, więc działa nawet wtedy, gdy książka zaklęć i `IsSpellKnown`
-    zawodzą. Wystarczy raz otworzyć okno każdej swojej profesji. Przy otwarciu
+    zawodzą. Przy otwarciu
     addon na chwilę rozwija zwinięte grupy i zdejmuje filtry (klient podaje
     tylko widoczne wiersze), a po skanie przywraca Twoje ustawienia; okno cudzej profesji
     (link) jest pomijane, a wiersze nagłówków i filtry okna są uwzględniane
@@ -98,8 +105,8 @@ mapie.
     wtedy, gdy nazwa profesji jest znana bazie;
   - komunikat o nauce receptury — działa też przy zamkniętym oknie rzemiosła;
   - napis „Already known" na przedmiocie uczącym — wystarczy na niego najechać;
-  - potwierdzonych receptur **nie kasuje** późniejszy pusty skan (pojedynczej
-    receptury w 3.3.5a nie da się oduczyć), a trafienia zapisują się
+  - potwierdzonych receptur **nie kasuje** późniejszy pusty skan (robi to tylko
+    link profesji), a trafienia zapisują się
     w `NavigatorRecDB.known` **osobno dla każdej postaci** — po jednym udanym
     wykryciu znasz je w kolejnych sesjach. `/nr known clear` czyści zapis.
     Po porzuceniu profesji jej receptury znikają także z zapisu.
@@ -121,9 +128,11 @@ mapie.
 
 ## Instalacja
 
-1. Rozpakuj `NavigatorRec-1.2.0.zip` do katalogu `Interface/AddOns/` klienta —
+1. Rozpakuj `NavigatorRec-1.2.1.zip` do katalogu `Interface/AddOns/` klienta —
    ma powstać `Interface/AddOns/NavigatorRec/` z plikiem `NavigatorRec.toc`.
 2. Uruchom grę i wpisz `/nr`.
+   Po aktualizacji z wersji 1.2.0 lub starszej uruchom grę ponownie: `/reload`
+   nie wczyta nowego pliku `Links.lua`.
 3. Jeśli licznik znanych receptur pokazuje `0`, otwórz okno swojej profesji
    (np. Gotowanie) — skan okna rzemiosła wykrywa receptury niezależnie od książki
    zaklęć. Wynik `/nr scan` pokaże, które źródło zadziałało.
@@ -169,9 +178,9 @@ Baza w `Data.lua` jest generowana z TrinityCore TDB 335, danych DBC 3.3.5a
 
 ## Jak to było sprawdzane
 
-Wersja 1.2.0: `python tests/run.py` (Lua 5.1, `pip install lupa`) — 51 kontroli,
-0 błędów; te same testy na 1.1.3 wykazują 24 błędy. Atrapa API nie zastępuje
-gry: wersja 1.2.0 nie była uruchamiana w prawdziwym kliencie.
+Wersja 1.2.1: `python tests/run.py` (Lua 5.1, `pip install lupa`) — 86 kontroli,
+0 błędów. Atrapa API nie zastępuje
+gry: wersja 1.2.1 nie była uruchamiana w prawdziwym kliencie.
 
 Poniższe wyniki dotyczą wersji 1.1.3 i nie były powtarzane:
 
@@ -325,6 +334,12 @@ Potem strefy z danych terenu (`--check` tylko raportuje):
 python3 tools/fix_zones.py \
   --sql <katalog z creature.sql i gameobject.sql AzerothCore> \
   --areas <AreaTable 3.3.5 jako CSV> --maps <katalog na kafle terenu>
+```
+
+Kolejność receptur w linkach profesji (`Links.lua`):
+
+```bash
+python3 tools/build_links.py --dbc <SkillLineAbility.dbc>
 ```
 
 Opcjonalny `--arl <katalog ARL>` włącza wyłącznie walidację (porównanie stref,

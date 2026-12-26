@@ -143,7 +143,15 @@ function IsSpellKnown() return false end
 function GetNumSpellTabs() return 1 end
 function GetSpellTabInfo() return "General", "", 0, #BOOK end
 function GetSpellName(i) return BOOK[i] end
-function GetSpellLink(i) return "|cff71d5ff|Hspell:" .. (900000 + i) .. "|h[" .. BOOK[i] .. "]|h|r" end
+-- drugi wynik: link profesji; LINKS[nazwa] = "<zaklęcie>:<poziom>:<maks>:<GUID>:<bitmapa>"
+LINKS = {}
+local function tradeLink(name)
+  return LINKS[name] and "|cffffd000|Htrade:" .. LINKS[name] .. "|h[" .. name .. "]|h|r" or nil
+end
+function GetSpellLink(i)
+  return "|cff71d5ff|Hspell:" .. (900000 + i) .. "|h[" .. BOOK[i] .. "]|h|r", tradeLink(BOOK[i])
+end
+function GetTradeSkillListLink() return TRADE and tradeLink(TRADE.name) end
 
 local function fire(e, ...)
   for _, f in ipairs(FRAMES) do if f.events[e] and f.scripts.OnEvent then f.scripts.OnEvent(f, e, ...) end end
